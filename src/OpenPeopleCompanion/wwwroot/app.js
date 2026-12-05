@@ -427,16 +427,21 @@ function card(p) {
   ];
 }
 
+// The sign-in name (UPN) without the domain, e.g. "dana" from "dana@contoso.com".
+const usernameOf = (p) => (p.upn || "").split("@")[0];
+
 function facts(p) {
   const field = (label, content) => h("div", { class: "fact" },
     h("div", { class: "k" }, label), h("div", { class: "v" }, content));
-  const copyable = (value, label) => h("div", { class: "copy-value" },
+  const copyable = (value, label, message) => h("div", { class: "copy-value" },
     h("span", { class: "contact-text selectable", title: value }, value),
     h("button", { class: "copy-field", title: `Copy ${label}`, "aria-label": `Copy ${label}`,
-      onclick: () => copyText(value, label === "email address" ? "Email copied" : "Number copied") }, icon("copy")));
+      onclick: () => copyText(value, message) }, icon("copy")));
+  const username = usernameOf(p);
   return h("div", { class: "facts" },
-    field("Email", p.email ? copyable(p.email, "email address") : "Not available"),
-    field("Phone", p.phones?.length ? p.phones.map((n) => copyable(n, "phone number")) : "Not available"),
+    field("Email", p.email ? copyable(p.email, "email address", "Email copied") : "Not available"),
+    field("Username", username ? copyable(username, "username", "Username copied") : "Not available"),
+    field("Phone", p.phones?.length ? p.phones.map((n) => copyable(n, "phone number", "Number copied")) : "Not available"),
     field("Office", h("span", { class: "contact-text selectable", title: p.office || "" }, p.office || "Not available")),
     field("Company", h("span", { class: "contact-text selectable", title: p.company || "" }, p.company || "Not available")));
 }
@@ -459,6 +464,7 @@ function personMenu(e, p) {
     p.email && ["Schedule a meeting", () => meet(p)],
     "-",
     p.email && ["Copy email", () => copyEmail(p)],
+    usernameOf(p) && ["Copy username", () => copyText(usernameOf(p), "Username copied")],
     p.email && [isFavorite(p) ? "Remove from favorites" : "Add to favorites", () => toggleFavorite(p)],
   ]);
 }
