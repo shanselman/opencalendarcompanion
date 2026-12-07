@@ -5,7 +5,8 @@ namespace Companion;
 internal sealed record KeyboardShortcut(uint Modifiers, Keys Key)
 {
     internal static KeyboardShortcut Disabled => new(0, Keys.None);
-    internal static KeyboardShortcut Default(Keys key) => new(9, key); // Win + Alt
+    // Files adds Shift to avoid the Windows Feedback Hub shortcut.
+    internal static KeyboardShortcut Default(Keys key) => new(key == Keys.F ? 13u : 9u, key); // Win + Alt [+ Shift]
     internal bool Enabled => Key != Keys.None;
     internal bool IsValid => this == Disabled ||
         (Modifiers != 0 && (Modifiers & ~15u) == 0 && (Modifiers & 11) != 0 && AllowedKey(Key));

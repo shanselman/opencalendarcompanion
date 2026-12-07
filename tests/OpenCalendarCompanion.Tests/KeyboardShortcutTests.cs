@@ -7,6 +7,13 @@ namespace OpenCalendarCompanion.Tests;
 public class KeyboardShortcutTests
 {
     [Theory]
+    [InlineData(Keys.C, "Win+Alt+C")]
+    [InlineData(Keys.P, "Win+Alt+P")]
+    [InlineData(Keys.F, "Win+Alt+Shift+F")]
+    public void DefaultsAvoidShortcutConflicts(Keys key, string expected) =>
+        Assert.Equal(expected, KeyboardShortcut.Default(key).ToString());
+
+    [Theory]
     [InlineData("0:67")]
     [InlineData("4:67")]
     [InlineData("16:67")]

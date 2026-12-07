@@ -9,7 +9,7 @@ dotnet publish src\OpenFilesCompanion -c Release -r win-x64 --self-contained -o 
 ```
 
 Run `artifacts\files\OpenFilesCompanion.exe`, then pin it to the taskbar.
-Use **Win+Alt+F** to open it. Choose **Keyboard shortcut...** in the tray menu to change or disable it; the default includes Win so AltGr typing is not intercepted.
+Use **Win+Alt+Shift+F** to open it, avoiding the Windows Feedback Hub shortcut. Choose **Keyboard shortcut...** in the tray menu to change or disable it; the default includes Win so AltGr typing is not intercepted. Explicitly saved shortcuts are preserved.
 The undocked window minimizes when you click away unless you select **Keep open**.
 The system tray menu includes **Settings**, **Start with Windows**, and the shared companion controls.
 

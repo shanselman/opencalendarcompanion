@@ -76,7 +76,7 @@ The org chart comes from Microsoft Graph using an access token obtained through 
 - **Desktop**, **Web**, and **Copy link** work directly from each result.
 - **Settings** saves the default opening preference. The tray menu also opens Settings and includes **Start with Windows**.
 - **Reset search** in the title bar clears the term and all filters. Select **Diagnostics** in the footer for search statistics.
-- **Win+Alt+F** opens the Files app.
+- **Win+Alt+Shift+F** opens the Files app, avoiding the Windows Feedback Hub shortcut.
 
 Each app's tray menu has **Keyboard shortcut...** to change or disable its global shortcut. The defaults include Win to avoid interfering with AltGr typing (for example Polish AltGr+C and AltGr+Shift+C). Upgrading from a version with fixed Ctrl+Alt shortcuts uses the new defaults; explicitly saved choices are preserved. If a shortcut is already taken, the app reports the conflict instead of silently replacing a working shortcut.
 
