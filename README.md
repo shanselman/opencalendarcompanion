@@ -25,10 +25,10 @@ This project is an homage to that fantastic app: a small, faithful, open-source 
 Run this one line in **PowerShell** (no administrator rights needed):
 
 ```powershell
-irm https://raw.githubusercontent.com/sytone/opencalendarcompanion/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/shanselman/opencalendarcompanion/main/install.ps1 | iex
 ```
 
-This executes [this fork's installer](install.ps1), downloads the latest stable **upstream** release for x64 or ARM64 Windows, verifies the ZIP against GitHub's published SHA-256 digest, and installs all included companions together in `%LOCALAPPDATA%\Programs\OpenCompanion`. It creates Start menu shortcuts and launches Calendar. Open People and Files from Start, then right-click each running app's taskbar button and choose **Pin to taskbar**. Pinning is not automatic.
+This executes [the installer](install.ps1), downloads the latest stable release for x64 or ARM64 Windows, verifies the ZIP against GitHub's published SHA-256 digest, and installs all included companions together in `%LOCALAPPDATA%\Programs\OpenCompanion`. It creates Start menu shortcuts and launches Calendar. Open People and Files from Start, then right-click each running app's taskbar button and choose **Pin to taskbar**. Pinning is not automatic.
 
 Only run the command if you trust the script and publisher. To review it first, download `install.ps1`, inspect it, and run `.\install.ps1` instead. Your organization's PowerShell policies still apply; do not bypass them. The [requirements](#requirements), including WebView2, still apply. To reinstall or upgrade with the script, first exit all running companions. Existing sign-in data and settings are kept.
 
