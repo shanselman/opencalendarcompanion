@@ -22,11 +22,23 @@ This project is an homage to that fantastic app: a small, faithful, open-source 
 
 ## Install
 
-1. Download `OpenCompanion-v0.2.0-win-x64.zip` (or `win-arm64`) from [Releases](https://github.com/shanselman/opencalendarcompanion/releases/latest).
+Run this one line in **PowerShell** (no administrator rights needed):
+
+```powershell
+irm https://raw.githubusercontent.com/sytone/opencalendarcompanion/main/install.ps1 | iex
+```
+
+This executes [this fork's installer](install.ps1), downloads the latest stable **upstream** release for x64 or ARM64 Windows, verifies the ZIP against GitHub's published SHA-256 digest, and installs all included companions together in `%LOCALAPPDATA%\Programs\OpenCompanion`. It creates Start menu shortcuts and launches Calendar. Open People and Files from Start, then right-click each running app's taskbar button and choose **Pin to taskbar**. Pinning is not automatic.
+
+Only run the command if you trust the script and publisher. To review it first, download `install.ps1`, inspect it, and run `.\install.ps1` instead. Your organization's PowerShell policies still apply; do not bypass them. The [requirements](#requirements), including WebView2, still apply. To reinstall or upgrade with the script, first exit all running companions. Existing sign-in data and settings are kept.
+
+For a manual portable install:
+
+1. Download the latest `OpenCompanion-vX.Y.Z-win-x64.zip` (or `win-arm64`) from [Releases](https://github.com/shanselman/opencalendarcompanion/releases/latest).
 2. Unzip it to a permanent, writable folder, for example `%LOCALAPPDATA%\Programs\OpenCompanion`, and run the companion executables you want. Each is one portable, self-contained file: no installer, no admin rights, no .NET install. Keep the executables together in the same folder.
 3. While each is running, right-click its taskbar button and choose **Pin to taskbar**.
 
-Files is available from source until a published release includes `OpenFilesCompanion.exe`.
+Older releases may not include `OpenFilesCompanion.exe`; the installer creates shortcuts only for the companions present.
 
 Each app checks GitHub for a new version a few seconds after it starts, and asks before updating. All companion exes ship in the same zip, so updating from any app updates all files in that folder; running companion apps close for the update, then the app that started it reopens. The updater checks that every required executable exists before installing. You can also choose **Check for updates...** from the tray menu. When upgrading manually from Calendar v0.1.x, exit the running apps and extract the new ZIP over your existing Calendar folder to keep its pinned shortcut working.
 
@@ -118,6 +130,7 @@ dotnet run --project src\OpenFilesCompanion
 ```
 
 Shared code (tray, taskbar popup, sign-in, updates) lives in `src\Companion.Core`. Run the regression tests with `dotnet test OpenCalendarCompanion.slnx`.
+Run the installer tests on Windows with `powershell.exe -NoProfile -File tests\install.test.ps1`. They use local ZIP fixtures without downloading or launching the apps.
 Run the UI tests with `node --test tests\calendar-tooltip.test.cjs tests\calendar-week-numbers.test.cjs tests\calendar-ui.test.js tests\files-ui.test.js tests\people-keep-open.test.cjs tests\people-ui.test.cjs` using [Node.js 22 or later](https://nodejs.org/). No npm packages are needed; Node.js is only required for these tests, not to build or run the apps.
 
 The popup opens when the app starts. Pass `--background` to start with only the tray icon (that's what **Start with Windows** uses). Starting the app again opens the popup of the running instance.

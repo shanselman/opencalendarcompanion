@@ -21,6 +21,10 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v7
 
+    - name: Test PowerShell installer
+      shell: powershell
+      run: .\tests\install.test.ps1
+
     - name: Setup .NET
       uses: actions/setup-dotnet@v6
       with:
