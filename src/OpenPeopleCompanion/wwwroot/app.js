@@ -338,10 +338,10 @@ async function show(build) {
   } finally { clearTimeout(slow); }
 }
 
-function friendly(err) {
+function friendly(err, what = "people") {
   const m = String(err && err.message || err);
   if (/sign.?in/i.test(m)) return "Sign in to Outlook on the web from the tray menu to see people.";
-  return "Couldn't load people. " + m;
+  return `Couldn't load ${what}. ` + m;
 }
 
 function render() {
@@ -389,7 +389,8 @@ function renderPerson(p) {
   const fail = (err) => {
     if (token !== renderToken) return;
     slot.querySelector(".org-loading")?.remove();
-    showStatus(friendly(err), () => renderPerson(p));
+    slot.append(h("div", { class: "org-error" }, friendly(err, "org chart"), " ",
+      h("a", { onclick: () => renderPerson(p) }, "Try again")));
   };
   const update = (view, loading = true) => {
     if (token !== renderToken) return;

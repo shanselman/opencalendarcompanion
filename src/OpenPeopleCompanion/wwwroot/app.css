@@ -132,7 +132,8 @@ main { position: relative; flex: 1; min-height: 0; display: flex; flex-direction
 .chain .person:hover { background: var(--surface-hover); }
 .chain .person-main { padding-left: calc(16px + var(--depth, 0) * 10px); }
 .more-btn { display: block; margin: 2px 16px; padding: 6px 0; color: var(--brand); font-weight: 600; }
-.org-loading { padding: 8px 16px; color: var(--text-2); font-size: 12px; }
+.org-loading, .org-error { padding: 8px 16px; color: var(--text-2); font-size: 12px; }
+.org-error a { color: var(--brand); cursor: pointer; }
 .empty { padding: 48px 24px; text-align: center; color: var(--text-2); }
 
 .status { position: absolute; inset: 40% 24px auto; text-align: center; color: var(--text-2); z-index: 8; }

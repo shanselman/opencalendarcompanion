@@ -72,6 +72,11 @@ function people() {
       await Promise.resolve();
       await Promise.resolve();
     },
+    replyOrgError: async (message) => {
+      const request = messages.filter((m) => m.type === "org").at(-1);
+      onMessage({ data: { type: "error", id: request.id, message } });
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+    },
   };
 }
 
@@ -148,4 +153,17 @@ test("opening a contact adds the username when directory details arrive", async 
   rows.at(-1).listeners.contextmenu({ preventDefault() {}, clientX: 20, clientY: 20 });
   app.get("menu").children.find((c) => c.textContent === "Copy username").click();
   assert.equal(app.messages.at(-1).text, username);
+});
+
+test("an org chart error shows below the contact card instead of over it", async () => {
+  const app = people();
+  app.run("renderPerson(person)", person);
+  await app.replyOrgError("Response status code does not indicate success: 401");
+  assert.notEqual(app.get("status").hidden, false);
+  const error = descendants(app.get("scroller")).find((c) => c.className === "org-error");
+  assert.match(error.textContent, /^Couldn't load org chart\. .*401/);
+  assert.ok(descendants(app.get("scroller")).some((c) => c.className === "profile-head"));
+  const before = app.messages.filter((m) => m.type === "org").length;
+  error.children.at(-1).click();
+  assert.equal(app.messages.filter((m) => m.type === "org").length, before + 1);
 });
