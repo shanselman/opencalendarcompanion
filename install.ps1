@@ -10,7 +10,7 @@ function Get-OpenCompanionRelease {
     }
     catch {
         $requestError = $_
-        $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue
+        $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if (!$gh) {
             throw "Could not fetch the latest release: $($requestError.Exception.Message) Install GitHub CLI and run 'gh auth login --hostname github.com', or download the release ZIP manually."
         }

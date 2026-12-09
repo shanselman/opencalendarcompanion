@@ -31,7 +31,12 @@ function Test-ReleaseRequests {
     function Get-Command {
         param($Name, $CommandType, $ErrorAction)
         Assert-True ($Name -eq 'gh' -and $CommandType -eq 'Application') 'Expected GitHub CLI lookup'
-        if ($hasGh) { return [pscustomobject]@{ Source = 'Invoke-TestGh' } }
+        if ($hasGh) {
+            return @(
+                [pscustomobject]@{ Source = 'Invoke-TestGh' },
+                [pscustomobject]@{ Source = 'Must-Not-Invoke-SecondGh' }
+            )
+        }
     }
     function Invoke-TestGh {
         $calls.Add(@($args))
