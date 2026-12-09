@@ -28,9 +28,19 @@ Run this one line in **PowerShell** (no administrator rights needed):
 irm https://raw.githubusercontent.com/shanselman/opencalendarcompanion/main/install.ps1 | iex
 ```
 
-This executes [the installer](install.ps1), downloads the latest stable release for x64 or ARM64 Windows, verifies the ZIP against GitHub's published SHA-256 digest, and installs all included companions together in `%LOCALAPPDATA%\Programs\OpenCompanion`. It creates Start menu shortcuts and launches Calendar. Open People and Files from Start, then right-click each running app's taskbar button and choose **Pin to taskbar**. Pinning is not automatic.
+This executes [the installer](install.ps1), downloads the latest stable release for x64 or ARM64 Windows, checks the ZIP against GitHub's published SHA-256 digest, and installs all included companions together in `%LOCALAPPDATA%\Programs\OpenCompanion`. The digest detects a corrupted download; it does not authenticate the publisher or protect against a compromised release because the ZIP and digest come from the same source. The installer creates Start menu shortcuts and launches Calendar. Open People and Files from Start, then right-click each running app's taskbar button and choose **Pin to taskbar**. Pinning is not automatic.
 
-Only run the command if you trust the script and publisher. To review it first, download `install.ps1`, inspect it, and run `.\install.ps1` instead. Your organization's PowerShell policies still apply; do not bypass them. The [requirements](#requirements), including WebView2, still apply. To reinstall or upgrade with the script, first exit all running companions. Existing sign-in data and settings are kept.
+Only run the command if you trust the script and publisher. `irm | iex` executes downloaded text directly rather than running a script file, so script-file execution-policy checks do not apply. If your organization restricts scripts, use the manual ZIP installation below or an approved installation method instead. To review the script first, download `install.ps1`, inspect it, and run `.\install.ps1` subject to your execution policy. The [requirements](#requirements), including WebView2, still apply. To reinstall or upgrade with the script, first exit all running companions. Existing sign-in data and settings are kept.
+
+If the release API request fails (for example, because of an unauthenticated API rate limit), the installer retries using [GitHub CLI](https://cli.github.com/) when `gh` is installed. Run `gh auth login --hostname github.com` first to use your authenticated API allowance. Authentication does not eliminate rate limits; if both requests fail, the installer stops with an error.
+
+The initial `irm` command fetches from `raw.githubusercontent.com`, not the release API, and cannot use the installer's fallback until the script has downloaded. If that initial download fails and you have authenticated GitHub CLI, you can fetch and run the script this way instead (with the same trust and execution-policy caveats):
+
+```powershell
+$script = gh api --hostname github.com --method GET -H 'Accept: application/vnd.github.raw+json' 'repos/shanselman/opencalendarcompanion/contents/install.ps1?ref=main'
+if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI could not download install.ps1.' }
+($script -join "`n") | iex
+```
 
 For a manual portable install:
 

@@ -1,5 +1,7 @@
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\install.ps1"
+# The archive module uses New-Object during initialization, before our COM fake is safe.
+Import-Module Microsoft.PowerShell.Archive -ErrorAction Stop
 
 function Assert-True($Condition, [string] $Message) {
     if (!$Condition) { throw $Message }
@@ -11,6 +13,52 @@ function Assert-Throws([scriptblock] $Action, [string] $MessagePattern) {
     Assert-True ($null -ne $failure) "Expected an error matching $MessagePattern"
     Assert-True ($failure.Exception.Message -match $MessagePattern) "Unexpected error: $failure"
 }
+
+function Test-ReleaseRequests {
+    $calls = [Collections.Generic.List[object]]::new()
+    $restFails = $false
+    $hasGh = $true
+    $ghExitCode = 0
+    $ghOutput = @('{', '"tag_name": "v9.8.7",', '"assets": []', '}')
+
+    function Invoke-RestMethod {
+        [CmdletBinding()]
+        param($Uri, $Headers)
+        Assert-True ($Uri -eq 'https://api.github.com/repos/shanselman/opencalendarcompanion/releases/latest') 'Wrong release API URL'
+        if ($restFails) { throw 'API rate limit exceeded (403)' }
+        return [pscustomobject]@{ tag_name = 'v9.8.7'; assets = @() }
+    }
+    function Get-Command {
+        param($Name, $CommandType, $ErrorAction)
+        Assert-True ($Name -eq 'gh' -and $CommandType -eq 'Application') 'Expected GitHub CLI lookup'
+        if ($hasGh) { return [pscustomobject]@{ Source = 'Invoke-TestGh' } }
+    }
+    function Invoke-TestGh {
+        $calls.Add(@($args))
+        $global:LASTEXITCODE = $ghExitCode
+        return $ghOutput
+    }
+
+    Assert-True ((Get-OpenCompanionRelease).tag_name -eq 'v9.8.7') 'REST release lookup failed'
+    Assert-True ($calls.Count -eq 0) 'GitHub CLI was called despite REST success'
+
+    $restFails = $true
+    Assert-True ((Get-OpenCompanionRelease -WarningAction SilentlyContinue).tag_name -eq 'v9.8.7') 'GitHub CLI fallback did not parse multiline JSON'
+    Assert-True (($calls[0] -join ' ') -eq 'api --hostname github.com --method GET repos/shanselman/opencalendarcompanion/releases/latest') 'Wrong GitHub CLI invocation'
+
+    $hasGh = $false
+    Assert-Throws { Get-OpenCompanionRelease } 'API rate limit exceeded.*Install GitHub CLI'
+    Assert-True ($calls.Count -eq 1) 'Unavailable GitHub CLI was invoked'
+
+    $hasGh = $true
+    $ghExitCode = 1
+    Assert-Throws { Get-OpenCompanionRelease -WarningAction SilentlyContinue } 'GitHub CLI could not fetch.*exit code 1'
+    $ghExitCode = 0
+    $ghOutput = 'invalid JSON'
+    Assert-Throws { Get-OpenCompanionRelease -WarningAction SilentlyContinue } 'JSON'
+}
+
+Test-ReleaseRequests
 
 $release = [pscustomobject]@{
     tag_name = 'v9.8.7'
@@ -40,6 +88,7 @@ $originalNativeArchitecture = $env:PROCESSOR_ARCHITEW6432
 
 # Substitute only external boundaries; file extraction, hashing, and copying stay real.
 function Invoke-RestMethod {
+    [CmdletBinding()]
     param($Uri, $Headers)
     Assert-True ($Uri -eq 'https://api.github.com/repos/shanselman/opencalendarcompanion/releases/latest') 'Wrong release source'
     return $script:release

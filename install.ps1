@@ -1,5 +1,29 @@
 # Compatible with Windows PowerShell 5.1 and PowerShell 7.
 
+function Get-OpenCompanionRelease {
+    [CmdletBinding()]
+    param()
+
+    $endpoint = 'repos/shanselman/opencalendarcompanion/releases/latest'
+    try {
+        return Invoke-RestMethod -Uri "https://api.github.com/$endpoint" -Headers @{ 'User-Agent' = 'OpenCompanion-Installer' } -ErrorAction Stop
+    }
+    catch {
+        $requestError = $_
+        $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue
+        if (!$gh) {
+            throw "Could not fetch the latest release: $($requestError.Exception.Message) Install GitHub CLI and run 'gh auth login --hostname github.com', or download the release ZIP manually."
+        }
+
+        Write-Warning "Release API request failed: $($requestError.Exception.Message) Retrying with GitHub CLI."
+        $json = & $gh.Source api --hostname github.com --method GET $endpoint
+        if ($LASTEXITCODE -ne 0) {
+            throw "GitHub CLI could not fetch the latest release (exit code $LASTEXITCODE). Check 'gh auth status --hostname github.com', or download the release ZIP manually."
+        }
+        return ($json -join "`n" | ConvertFrom-Json -ErrorAction Stop)
+    }
+}
+
 function Get-OpenCompanionAsset {
     param(
         [Parameter(Mandatory = $true)] $Release,
@@ -47,7 +71,7 @@ function Install-OpenCompanion {
     if (!$architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $headers = @{ 'User-Agent' = 'OpenCompanion-Installer' }
-    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/shanselman/opencalendarcompanion/releases/latest' -Headers $headers
+    $release = Get-OpenCompanionRelease
     $asset = Get-OpenCompanionAsset -Release $release -Architecture $architecture
     $temporaryDirectory = Join-Path ([IO.Path]::GetTempPath()) ("OpenCompanion-" + [Guid]::NewGuid().ToString('N'))
 
