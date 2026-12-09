@@ -50,6 +50,32 @@ public class OrgLoadingTests
         Assert.False(view.HasMoreManagers);
     }
 
+    [Fact]
+    public async Task ReportCountsUseGraphCountAndFailQuietly()
+    {
+        var requests = new List<HttpRequestMessage>();
+        using var client = new HttpClient(new CountHandler(requests));
+        var source = new PeopleSource(new TokenProvider(), client);
+
+        Assert.Equal(7, await source.ReportCountAsync("boss"));
+        Assert.Equal(7, await source.ReportCountAsync("boss"));
+        Assert.Null(await source.ReportCountAsync("missing"));
+        Assert.Equal(2, requests.Count);
+        Assert.EndsWith("/users/boss/directReports/microsoft.graph.user/$count", requests[0].RequestUri!.AbsolutePath);
+        Assert.Equal("eventual", requests[0].Headers.GetValues("ConsistencyLevel").Single());
+    }
+
+    sealed class CountHandler(List<HttpRequestMessage> requests) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            requests.Add(request);
+            return Task.FromResult(request.RequestUri!.AbsolutePath.Contains("/boss/")
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("7") }
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
     sealed class OrgHandler : HttpMessageHandler
     {
         readonly TaskCompletionSource reports = new(TaskCreationOptions.RunContinuationsAsynchronously);

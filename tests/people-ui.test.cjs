@@ -64,6 +64,7 @@ function people() {
       context.person = person;
       return runInContext(expression, context);
     },
+    reply: (id, data) => onMessage({ data: { type: "data", id, data } }),
     replyOrg: async (person) => {
       const request = messages.filter((m) => m.type === "org").at(-1);
       const data = { person, managers: [], peers: [], reports: [] };
@@ -148,4 +149,22 @@ test("opening a contact adds the username when directory details arrive", async 
   rows.at(-1).listeners.contextmenu({ preventDefault() {}, clientX: 20, clientY: 20 });
   app.get("menu").children.find((c) => c.textContent === "Copy username").click();
   assert.equal(app.messages.at(-1).text, username);
+});
+
+test("org lists show direct report counts for managers only", async () => {
+  const app = people();
+  const view = { person, managers: [{ id: "boss", name: "Boss" }], peers: [{ id: "peer", name: "Peer" }], reports: [] };
+  const section = app.run("h('div', null, orgSection(person))", view);
+  const counts = app.messages.filter((m) => m.type === "reportCount");
+  assert.deepEqual(counts.map((m) => m.user), ["boss", "peer"]);
+  app.reply(counts[0].id, 4);
+  app.reply(counts[1].id, "");
+  await new Promise((resolve) => setImmediate(resolve));
+  const badges = descendants(section).filter((c) => c.className === "report-count");
+  assert.equal(badges.length, 2);
+  assert.equal(badges[0].textContent, "4 reports");
+  assert.equal(badges[0].hidden, false);
+  assert.equal(badges[1].attributes.hidden, true);
+  app.run("h('div', null, orgSection(person))", view);
+  assert.equal(app.messages.filter((m) => m.type === "reportCount").length, 2);
 });

@@ -120,6 +120,7 @@ window.addEventListener("popstate", (e) => {
 });
 let cache = {};       // promises keyed by what they load
 const photos = new Map();
+const reportCounts = new Map();
 const orgCache = new Map();
 const prefetchQueue = [];
 const queuedPrefetch = new Set();
@@ -190,6 +191,7 @@ function refresh() {
   queuedPrefetch.clear();
   clearTimeout(hoverPrefetchTimer);
   photos.clear();
+  reportCounts.clear();
   send({ type: "reset" });
   render();
 }
@@ -273,6 +275,21 @@ function avatar(p, size) {
   return el;
 }
 
+// Fills in how many direct reports someone has, so managers stand out in org lists.
+function reportBadge(p) {
+  const el = h("span", { class: "report-count", hidden: true });
+  const key = p.id?.toLowerCase();
+  if (!key) return el;
+  if (!reportCounts.has(key)) reportCounts.set(key, request("reportCount", { user: p.id }).catch(() => ""));
+  reportCounts.get(key).then((n) => {
+    if (!(n > 0)) return;
+    el.textContent = `${n} report${n === 1 ? "" : "s"}`;
+    el.title = `${n} direct report${n === 1 ? "" : "s"}`;
+    el.hidden = false;
+  });
+  return el;
+}
+
 // ---------- rendering ----------
 const subtitle = (p) => [p.title, p.department].filter(Boolean).join(" · ") || p.email || "";
 
@@ -285,7 +302,8 @@ function personRow(p, opts = {}) {
     onpointerleave: () => clearTimeout(hoverPrefetchTimer),
     onfocus: () => { if (opts.quickActions) prefetchOrg(p); } },
     avatar(p, opts.small ? "small" : ""), h("div", { class: "info" },
-      h("div", { class: "name" }, p.name), h("div", { class: "sub" }, subtitle(p)))),
+      h("div", { class: "name" }, p.name), h("div", { class: "sub" }, subtitle(p))),
+    opts.reports && reportBadge(p)),
   opts.quickActions && p.email && h("div", { class: "quick-actions" },
     h("button", { title: `Chat with ${p.name} in Teams`, "aria-label": `Chat with ${p.name} in Teams`,
       onclick: () => chat(p) }, icon("chat")),
@@ -301,7 +319,7 @@ function list(people, empty, quickActions = false) {
 function collapsible(title, people, limit) {
   const box = h("div");
   const draw = (all) => box.replaceChildren(h("div", { class: "section" }, `${title} (${people.length})`),
-    ...(all ? people : people.slice(0, limit)).map((p) => personRow(p)),
+    ...(all ? people : people.slice(0, limit)).map((p) => personRow(p, { reports: true })),
     ...(!all && people.length > limit ? [h("button", { class: "more-btn", onclick: () => draw(true) }, "Show all")] : []));
   draw(people.length <= limit + 2);
   return box;
@@ -313,7 +331,7 @@ function orgSection(view, showFullChain) {
     depth > 0 && h("div", { class: "section" }, "Reports to"),
     showFullChain && h("button", { class: "more-btn", onclick: showFullChain }, "Show full org chain"),
     h("div", { class: "chain" },
-      view.managers.map((m, i) => personRow(m, { depth: i, small: true })),
+      view.managers.map((m, i) => personRow(m, { depth: i, small: true, reports: true })),
       personRow(view.person, { depth, current: true })),
     view.reports.length > 0 && collapsible("Direct reports", view.reports, 10),
     view.peers.length > 0 && collapsible("Works with", view.peers, 6),
@@ -573,6 +591,7 @@ function demoReply(type, m) {
   if (type === "meeting") return { subject: "Weekly design review", start: new Date(Date.now() - 10 * 60000).toISOString(),
     end: new Date(Date.now() + 20 * 60000).toISOString(), people: [byId.morgan, byId.riley, byId.taylor, byId.sam, byId.jamie, byId.casey] };
   if (type === "photo") return "";
+  if (type === "reportCount") return kids(m.user).length;
   if (type === "org") {
     const person = m.key === "me" ? byId.you : byId[m.key] || people.find((p) => p.email === m.key);
     const managers = [];

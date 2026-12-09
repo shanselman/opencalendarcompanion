@@ -28,11 +28,13 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
     readonly HttpClient http = client ?? SharedHttp;
     readonly ConcurrentDictionary<string, Task<string?>> photos = new(StringComparer.OrdinalIgnoreCase);
     readonly ConcurrentDictionary<string, Task<Person?>> managers = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConcurrentDictionary<string, Task<int?>> reportCounts = new(StringComparer.OrdinalIgnoreCase);
     readonly SemaphoreSlim photoGate = new(4);
+    readonly SemaphoreSlim countGate = new(4);
 
     Task<string?>? myEmail;
 
-    public void Reset() { photos.Clear(); managers.Clear(); myEmail = null; }
+    public void Reset() { photos.Clear(); managers.Clear(); reportCounts.Clear(); myEmail = null; }
 
     // An empty query returns the people you work with most, ranked by Outlook.
     public async Task<IReadOnlyList<Person>> SearchAsync(string query, int size, CancellationToken ct = default)
@@ -195,6 +197,20 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { return null; }
     });
 
+    // How many people report directly to someone, or null when the directory won't say.
+    public Task<int?> ReportCountAsync(string id) => reportCounts.GetOrAdd(id, async _ =>
+    {
+        await countGate.WaitAsync();
+        try
+        {
+            var url = $"https://graph.microsoft.com/v1.0/users/{Uri.EscapeDataString(id)}/directReports/microsoft.graph.user/$count";
+            using var res = await SendAsync(TokenResource.Graph, HttpMethod.Get, url, null, default, eventual: true);
+            return res.IsSuccessStatusCode && int.TryParse(await res.Content.ReadAsStringAsync(), out var n) ? n : (int?)null;
+        }
+        catch (HttpRequestException) { return null; }
+        finally { countGate.Release(); }
+    });
+
     async Task<List<Person>> ListAsync(string path, CancellationToken ct)
     {
         var list = new List<Person>();
@@ -241,7 +257,7 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
         return JsonNode.Parse(await res.Content.ReadAsStringAsync(ct))!;
     }
 
-    async Task<HttpResponseMessage> SendAsync(string resource, HttpMethod method, string url, JsonNode? body, CancellationToken ct)
+    async Task<HttpResponseMessage> SendAsync(string resource, HttpMethod method, string url, JsonNode? body, CancellationToken ct, bool eventual = false)
     {
         for (var attempt = 0; ; attempt++)
         {
@@ -249,6 +265,8 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
             using var req = new HttpRequestMessage(method, url);
             var parts = token.Split(' ', 2);
             req.Headers.Authorization = new AuthenticationHeaderValue(parts[0], parts[1]);
+            // Graph only counts directory objects with advanced queries.
+            if (eventual) req.Headers.Add("ConsistencyLevel", "eventual");
             if (body != null) req.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
             var res = await http.SendAsync(req, ct);
             if (res.StatusCode == HttpStatusCode.Unauthorized && attempt == 0) { res.Dispose(); tokens.Invalidate(resource); continue; }

@@ -66,6 +66,7 @@ main { position: relative; flex: 1; min-height: 0; display: flex; flex-direction
 .person .info { flex: 1; min-width: 0; }
 .person .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .person .sub { color: var(--text-2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.report-count { flex: none; color: var(--text-2); font-size: 12px; white-space: nowrap; }
 .person.current { background: var(--surface); box-shadow: inset 3px 0 0 var(--brand); }
 .quick-actions { display: flex; flex: none; gap: 2px; }
 .quick-actions button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 6px; color: var(--text-2); }
