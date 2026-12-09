@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using Updatum;
 
 namespace Companion;
@@ -10,6 +11,16 @@ static class Updater
 {
     static UpdatumManager? manager;
     static bool busy;
+
+    internal const string PolicyKey = @"Software\Policies\OpenCompanion";
+
+    // IT can turn updates off with DisableUpdateCheck=1 (DWORD) under HKLM or HKCU\Software\Policies\OpenCompanion.
+    internal static bool UpdatesDisabledByPolicy(string keyPath = PolicyKey) =>
+        new[] { Registry.LocalMachine, Registry.CurrentUser }.Any(root =>
+        {
+            using var key = root.OpenSubKey(keyPath);
+            return key?.GetValue("DisableUpdateCheck") is int value && value != 0;
+        });
 
     internal static UpdatumManager CreateManager(AppInfo app, Architecture architecture) =>
         new("shanselman", "opencalendarcompanion", app.Resources.GetName().Version)
@@ -33,14 +44,41 @@ static class Updater
                 throw new InvalidDataException($"The update is missing {id}.exe. No applications were closed or updated.");
     }
 
+    // Updating replaces the exes in place, so it needs to create files in their folder.
+    internal static bool CanWriteTo(string? folder)
+    {
+        if (string.IsNullOrEmpty(folder)) return false;
+        try
+        {
+            using (File.Create(Path.Combine(folder, $".update-check-{Guid.NewGuid():N}.tmp"), 1, FileOptions.DeleteOnClose)) { }
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
     public static async Task CheckAsync(AppInfo app, bool interactive)
     {
+        if (UpdatesDisabledByPolicy())
+        {
+            if (interactive) Prompt($"Updates for {app.Name} are managed by your administrator.", app.Name);
+            return;
+        }
+
         // OCC_PIN marks a local debug session; don't nag it with release updates.
         if (busy || (!interactive && Environment.GetEnvironmentVariable("OCC_PIN") == "1")) return;
         busy = true;
         var installing = false;
         try
         {
+            // Installed somewhere we can't write (e.g. Program Files on a managed PC): an update can only
+            // fail, so don't offer one. IT updates this copy by redeploying the zip.
+            var folder = Path.GetDirectoryName(Environment.ProcessPath);
+            if (!CanWriteTo(folder))
+            {
+                if (interactive) Prompt($"Updates are turned off because {app.Name} can't write to its folder:\n{folder}\n\n" +
+                    "Your administrator can update it by replacing the files.", app.Name);
+                return;
+            }
             manager ??= CreateManager(app, RuntimeInformation.ProcessArchitecture);
             if (!interactive) await Task.Delay(TimeSpan.FromSeconds(5));
             var available = await manager.CheckForUpdatesAsync();

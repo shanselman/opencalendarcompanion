@@ -28,7 +28,8 @@ class Element {
   addEventListener(name, fn) { this.listeners[name] = fn; }
   getBoundingClientRect() { return { width: 220, height: 250 }; }
   querySelector(tag) { return this.children.find((c) => c.tagName === tag.toUpperCase()); }
-  focus() {}
+  focus() { this.focused = true; }
+  select() { this.selected = true; }
   click() { this.listeners.click?.({ target: this, currentTarget: this }); }
 }
 
@@ -72,6 +73,11 @@ function people() {
       onMessage({ data: { type: "data", id: request.id, data } });
       await Promise.resolve();
       await Promise.resolve();
+    },
+    replyOrgError: async (message) => {
+      const request = messages.filter((m) => m.type === "org").at(-1);
+      onMessage({ data: { type: "error", id: request.id, message } });
+      for (let i = 0; i < 4; i++) await Promise.resolve();
     },
   };
 }
@@ -167,4 +173,41 @@ test("org lists show direct report counts for managers only", async () => {
   assert.equal(badges[1].attributes.hidden, true);
   app.run("h('div', null, orgSection(person))", view);
   assert.equal(app.messages.filter((m) => m.type === "reportCount").length, 2);
+});
+
+test("phone numbers are labeled by type, and plain saved numbers still show as Phone", () => {
+  const app = people();
+  const labels = (phones) => app.run("facts(person)", { ...person, phones }).children
+    .filter((c) => c.children[1].children.some((v) => v.className === "copy-value"))
+    .filter((c) => !["Email", "Username"].includes(c.children[0].textContent))
+    .map((c) => `${c.children[0].textContent}: ${c.children[1].textContent}`);
+  assert.deepEqual(labels([{ number: "+1 555 0100", type: "Business" }, { number: "+1 555 0199", type: "Mobile" }, { number: "+1 555 0142", type: "Other" }]),
+    ["Work phone: +1 555 0100", "Mobile: +1 555 0199", "Phone: +1 555 0142"]);
+  assert.deepEqual(labels(["+1 555 0100"]), ["Phone: +1 555 0100"]);
+  const none = app.run("facts(person)", { ...person, phones: [] }).children.find((c) => c.children[0].textContent === "Phone");
+  assert.equal(none.children[1].textContent, "Not available");
+});
+
+test("an org chart error shows below the contact card instead of over it", async () => {
+  const app = people();
+  app.run("renderPerson(person)", person);
+  await app.replyOrgError("Response status code does not indicate success: 401");
+  assert.notEqual(app.get("status").hidden, false);
+  const error = descendants(app.get("scroller")).find((c) => c.className === "org-error");
+  assert.match(error.textContent, /^Couldn't load org chart\. .*401/);
+  assert.ok(descendants(app.get("scroller")).some((c) => c.className === "profile-head"));
+  const before = app.messages.filter((m) => m.type === "org").length;
+  error.children.at(-1).click();
+  assert.equal(app.messages.filter((m) => m.type === "org").length, before + 1);
+});
+
+test("showing the window puts the cursor in Search, except on a contact card", () => {
+  const app = people();
+  app.run("onShown()");
+  assert.equal(app.get("search").focused, true);
+  assert.equal(app.get("search").selected, true);
+
+  const other = people();
+  other.run("state.stack.push(person); onShown()", person);
+  assert.notEqual(other.get("search").focused, true);
 });

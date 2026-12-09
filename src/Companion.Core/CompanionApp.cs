@@ -48,6 +48,7 @@ sealed class TrayContext : ApplicationContext
         menu.Items.Add("Keyboard shortcut...", null, (_, _) => popup?.ConfigureShortcut());
         menu.Items.Add("Refresh", null, (_, _) => popup?.RequestRefresh());
         menu.Items.Add(DockMenu());
+        menu.Items.Add(ThemeMenu());
         var settings = menu.Items.Add("Settings...", null, (_, _) => popup?.RequestSettings());
         settings.Visible = false;
         menu.Opening += (_, _) => settings.Visible = popup?.SettingsRequested != null;
@@ -117,6 +118,18 @@ sealed class TrayContext : ApplicationContext
         Add("Auto-hide", p => p.DockAutoHide, p => p.SetDock(p.DockSide == "" ? "right" : p.DockSide, !p.DockAutoHide));
         Add("Undock", _ => false, p => p.SetDock("", p.DockAutoHide));
         return dock;
+    }
+
+    ToolStripMenuItem ThemeMenu()
+    {
+        var menu = new ToolStripMenuItem("Theme");
+        foreach (var (text, value) in new[] { ("System", "system"), ("Light", "light"), ("Dark", "dark") })
+        {
+            var item = new ToolStripMenuItem(text, null, (_, _) => { if (popup != null) popup.SetTheme(value); });
+            menu.DropDownItems.Add(item);
+            menu.DropDownOpening += (_, _) => item.Checked = popup?.Theme == value;
+        }
+        return menu;
     }
 
     bool IsStartupEnabled() => Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue(app.Id) != null;

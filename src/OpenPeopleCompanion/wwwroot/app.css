@@ -25,7 +25,7 @@ html, body { height: 100%; margin: 0; }
 body {
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--bg); color: var(--text);
-  font: 14px/1.35 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font: 14px/1.35 "Segoe UI", system-ui, sans-serif;
   user-select: none; -webkit-user-select: none;
 }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
@@ -34,7 +34,7 @@ svg { fill: currentColor; }
 .selectable { user-select: text; -webkit-user-select: text; }
 
 .top { display: flex; align-items: center; padding: 14px 12px 6px 20px; }
-.title { display: flex; align-items: center; gap: 10px; flex: 1; font-size: 15px; cursor: move; touch-action: none; }
+.title { display: flex; align-items: center; gap: 10px; flex: 1; font-size: 14px; font-weight: 600; cursor: move; touch-action: none; }
 .logo { width: 22px; height: 22px; }
 .icon-btn { width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center; }
 .icon-btn:hover { background: var(--surface-hover); }
@@ -133,7 +133,8 @@ main { position: relative; flex: 1; min-height: 0; display: flex; flex-direction
 .chain .person:hover { background: var(--surface-hover); }
 .chain .person-main { padding-left: calc(16px + var(--depth, 0) * 10px); }
 .more-btn { display: block; margin: 2px 16px; padding: 6px 0; color: var(--brand); font-weight: 600; }
-.org-loading { padding: 8px 16px; color: var(--text-2); font-size: 12px; }
+.org-loading, .org-error { padding: 8px 16px; color: var(--text-2); font-size: 12px; }
+.org-error a { color: var(--brand); cursor: pointer; }
 .empty { padding: 48px 24px; text-align: center; color: var(--text-2); }
 
 .status { position: absolute; inset: 40% 24px auto; text-align: center; color: var(--text-2); z-index: 8; }

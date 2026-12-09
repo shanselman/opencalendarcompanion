@@ -16,6 +16,24 @@ public class UpdaterTests
         Assert.Matches(legacy.AssetRegex!, $"OpenCompanion-v0.2.0-{rid}.zip");
     }
 
+    [Fact]
+    public void AdminPolicyCanDisableUpdates()
+    {
+        var path = $@"Software\OpenCompanionTests\{Guid.NewGuid():N}";
+        try
+        {
+            Assert.False(Updater.UpdatesDisabledByPolicy(path));
+            using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(path))
+            {
+                key.SetValue("DisableUpdateCheck", 0, Microsoft.Win32.RegistryValueKind.DWord);
+                Assert.False(Updater.UpdatesDisabledByPolicy(path));
+                key.SetValue("DisableUpdateCheck", 1, Microsoft.Win32.RegistryValueKind.DWord);
+                Assert.True(Updater.UpdatesDisabledByPolicy(path));
+            }
+        }
+        finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(path, false); }
+    }
+
     [Theory]
     [InlineData(Architecture.X64, "OpenCompanion-v0.2.0-win-x64.zip", true)]
     [InlineData(Architecture.X64, "OpenCompanion-v0.2.0-win-arm64.zip", false)]
@@ -53,5 +71,19 @@ public class UpdaterTests
             else Assert.Throws<InvalidDataException>(() => Updater.ValidateArchive(path));
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void UpdatesNeedAWritableInstallFolder()
+    {
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            Assert.True(Updater.CanWriteTo(folder));
+            Assert.Empty(Directory.GetFiles(folder)); // the probe file cleans up after itself
+            Assert.False(Updater.CanWriteTo(Path.Combine(folder, "missing")));
+            Assert.False(Updater.CanWriteTo(null));
+        }
+        finally { Directory.Delete(folder, true); }
     }
 }

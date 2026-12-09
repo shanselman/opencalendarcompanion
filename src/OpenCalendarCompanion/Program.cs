@@ -24,8 +24,11 @@ static class Program
                         var id = m.GetProperty("id").GetInt32();
                         try
                         {
-                            var data = await source.GetAsync(DateTime.Parse(PopupForm.Str(m, "start")), DateTime.Parse(PopupForm.Str(m, "end")));
-                            popup.Post(new { type = "data", id, data.Events, data.Categories });
+                            var extra = m.TryGetProperty("calendars", out var ids) && ids.ValueKind == JsonValueKind.Array
+                                ? ids.EnumerateArray().Where(i => i.ValueKind == JsonValueKind.String).Select(i => i.GetString()!).ToHashSet()
+                                : [];
+                            var data = await source.GetAsync(DateTime.Parse(PopupForm.Str(m, "start")), DateTime.Parse(PopupForm.Str(m, "end")), extra);
+                            popup.Post(new { type = "data", id, data.Events, data.Categories, data.Calendars, data.FailedCalendars });
                         }
                         catch (Exception ex)
                         {

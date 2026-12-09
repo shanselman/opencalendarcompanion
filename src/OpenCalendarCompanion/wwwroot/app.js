@@ -20,7 +20,7 @@ function load(start, end) {
       resolve: (data) => { clearTimeout(timeout); resolve(data); },
       reject: (error) => { clearTimeout(timeout); reject(error); },
     });
-    send({ type: "load", id, start: localIso(start), end: localIso(end) });
+    send({ type: "load", id, start: localIso(start), end: localIso(end), calendars: [...state.extraCalendars] });
   });
 }
 
@@ -45,6 +45,8 @@ if (host) {
       const label = state.dock.side ? "Undock" : "Dock as sidebar";
       $("dock").title = label;
       $("dock").setAttribute("aria-label", label);
+    } else if (m.type === "theme") {
+      state.theme = m.theme;
     } else if (m.type === "teamsAvailable") {
       state.teamsAvailable = m.available === true;
     } else if (m.type === "keepOpenChanged") {
@@ -90,10 +92,19 @@ function mix(hex, toward, amount) {
   const a = hexToRgb(hex), b = hexToRgb(toward);
   return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * amount).toString(16).padStart(2, "0")).join("");
 }
+// Outlook's named calendar colors, used when a calendar has no hex color.
+const CALENDAR_COLORS = { lightblue: "#0078D4", lightgreen: "#13A10E", lightorange: "#DA3B01", lightgray: "#7A7574",
+  lightyellow: "#C19C00", lightteal: "#038387", lightpink: "#E43BA6", lightbrown: "#8E562E", lightred: "#C50F1F" };
+function calendarColor(calendar) {
+  if (!calendar) return null;
+  if (/^#[0-9a-f]{6}$/i.test(calendar.hexColor || "")) return calendar.hexColor;
+  return CALENDAR_COLORS[String(calendar.color || "").toLowerCase()] || null;
+}
+const calendarOf = (ev) => ev.calendarId ? state.calendars.find((c) => c.id === ev.calendarId) : null;
 function colorVars(ev) {
   const preset = ev.category && state.categories[ev.category];
   const m = preset && /^Preset(\d+)$/i.exec(preset);
-  const base = m ? PRESETS[+m[1]] || DEFAULT_COLOR : DEFAULT_COLOR;
+  const base = m ? PRESETS[+m[1]] || DEFAULT_COLOR : calendarColor(calendarOf(ev)) || DEFAULT_COLOR;
   if (dark.matches) {
     return { "--accent": mix(base, "#ffffff", 0.1), "--fill": mix(base, "#000000", 0.38), "--fill-2": mix(base, "#000000", 0.6),
       "--edge": mix(base, "#000000", 0.5), "--ink": "#ffffff", "--ink-2": "rgba(255,255,255,.88)" };
@@ -133,6 +144,9 @@ function icon(name, cls) {
 
 // ---------- state ----------
 const $ = (id) => document.getElementById(id);
+function readJson(key, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(key)); return Array.isArray(v) ? v : fallback; } catch { return fallback; }
+}
 const weekStartsMonday = localStorage.getItem("weekStartsMonday") === "true";
 const state = {
   selected: startOfDay(new Date()),
@@ -142,10 +156,13 @@ const state = {
   opener: ["classic", "teams"].includes(localStorage.getItem("appointmentOpener")) ? localStorage.getItem("appointmentOpener") : "web",
   teamsAvailable: false,
   keepOpen: localStorage.getItem("keepOpen") === "true",
+  theme: "system",
   showAllDay: localStorage.getItem("showAllDay") !== "false",
   range: null,          // { start, end } currently loaded
   events: [],
   categories: {},
+  calendars: [],        // every calendar in the mailbox, from the last load
+  extraCalendars: new Set(readJson("extraCalendars", [])), // ids of non-default calendars to show
   loadedAt: 0,
   refreshVersion: 0,
   lastTick: Date.now(),
@@ -190,8 +207,11 @@ async function ensure(force = false) {
     state.range = range;
     state.events = data.events.map(parseEvent);
     state.categories = data.categories || {};
+    if (Array.isArray(data.calendars) && data.calendars.length) state.calendars = data.calendars;
     state.loadedAt = Date.now();
     showStatus(null);
+    const failed = data.failedCalendars || [];
+    if (failed.length) toast(`Couldn't load ${failed.join(", ")}.`);
   } catch (err) {
     if (state.loading !== req) return;
     state.error = err.message;
@@ -321,7 +341,8 @@ function eventTooltip(ev) {
   const format = (date) => `${ev.isAllDay ? "All day" : fmtTime.format(date)}, ${fmtAgendaDay.format(date)}`;
   const organizer = ev.organizer || (ev.isOrganizer ? "You" : null);
   return [ev.subject, `Starts: ${format(ev.s)}`, `Ends: ${format(end)}`,
-    ev.location && `Location: ${ev.location}`, organizer && `Organizer: ${organizer}`].filter(Boolean).join("\n");
+    ev.location && `Location: ${ev.location}`, organizer && `Organizer: ${organizer}`,
+    calendarOf(ev) && `Calendar: ${calendarOf(ev).name}`].filter(Boolean).join("\n");
 }
 
 function renderDay(scroll) {
@@ -692,6 +713,21 @@ function toggleAllDay() {
   render();
 }
 
+function toggleCalendar(id) {
+  const next = new Set(state.extraCalendars);
+  next.has(id) ? next.delete(id) : next.add(id);
+  try { localStorage.setItem("extraCalendars", JSON.stringify([...next])); }
+  catch (err) { console.error(err); toast("Couldn't save calendar selection."); return; }
+  state.extraCalendars = next;
+  ensure(true);
+}
+function calendarsMenu(x, y) {
+  showMenu(x, y, state.calendars.map((c) => c.isDefault
+    ? [`${c.name} (default)`, null, { role: "menuitemcheckbox", "aria-checked": "true" }]
+    : [c.name, () => toggleCalendar(c.id),
+      { role: "menuitemcheckbox", "aria-checked": String(state.extraCalendars.has(c.id)) }]));
+}
+
 function toast(text) {
   const el = $("toast");
   el.textContent = text;
@@ -765,6 +801,7 @@ $("more").onclick = (e) => {
     "-",
     ["Keep open", toggleKeepOpen, { role: "menuitemcheckbox", "aria-checked": String(state.keepOpen) }],
     ["Show all-day events", toggleAllDay, { role: "menuitemcheckbox", "aria-checked": String(state.showAllDay) }],
+    state.calendars.length > 1 && ["Calendars…", () => calendarsMenu(r.right - 220, r.bottom + 4)],
     ["Start week on Sunday", () => setWeekStartsMonday(false),
       { role: "menuitemradio", "aria-checked": String(!state.weekStartsMonday) }],
     ["Start week on Monday", () => setWeekStartsMonday(true),
@@ -779,6 +816,9 @@ $("more").onclick = (e) => {
       { role: "menuitemradio", "aria-checked": String(eventOpener() === "classic") }],
     state.teamsAvailable && ["Open events in Teams", () => setOpener("teams"),
       { role: "menuitemradio", "aria-checked": String(eventOpener() === "teams") }],
+    "-",
+    ...[["system", "Match Windows theme"], ["light", "Light theme"], ["dark", "Dark theme"]].map(([t, label]) =>
+      [label, () => send({ type: "theme", theme: t }), { role: "menuitemradio", "aria-checked": String(state.theme === t) }]),
     "-",
     ["About Open Calendar Companion", () => send({ type: "open", url: "https://github.com/shanselman/opencalendarcompanion" })],
   ]);
@@ -845,5 +885,12 @@ function demoData(start) {
       ev(d, [16, 0], [16, 45], "1:1", { location: "Microsoft Teams Meeting", organizer: "Taylor Morgan", joinUrl: "https://teams.microsoft.com/l/meetup-join/demo4", category: "Purple", isRecurring: true }));
   }
   events.push({ ...ev(2, [0, 0], [0, 0], "Company holiday", { category: "Orange", showAs: "Free" }), start: at(2, 0, 0), end: at(3, 0, 0), isAllDay: true });
-  return { events, categories: { Green: "Preset19", Olive: "Preset21", Plum: "Preset24", Red: "Preset15", Purple: "Preset8", Orange: "Preset2" } };
+  if (state.extraCalendars.has("demo-personal")) {
+    for (let d = -7; d < 35; d++) {
+      events.push(ev(d, [7, 0], [8, 0], "Morning run", { calendarId: "demo-personal", organizer: "Personal calendar" }));
+      if (addDays(base, d).getDay() === 3) events.push(ev(d, [18, 0], [19, 30], "Kids' swimming", { calendarId: "demo-personal", location: "Community pool" }));
+    }
+  }
+  return { events, categories: { Green: "Preset19", Olive: "Preset21", Plum: "Preset24", Red: "Preset15", Purple: "Preset8", Orange: "Preset2" },
+    calendars: [{ id: "demo-default", name: "Calendar", isDefault: true }, { id: "demo-personal", name: "Personal (Gmail)", color: "LightTeal", isDefault: false }] };
 }

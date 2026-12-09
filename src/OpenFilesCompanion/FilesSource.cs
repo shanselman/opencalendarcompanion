@@ -259,9 +259,11 @@ public sealed class FilesSource : IDisposable
         if ((int)response.StatusCode == 429)
             throw new InvalidOperationException("Microsoft is limiting requests. Wait before trying again.");
         if (response.StatusCode == HttpStatusCode.Forbidden)
-            throw new InvalidOperationException("This account or tenant does not permit file search.");
+            throw new InvalidOperationException(
+                $"This account or tenant does not permit file search{await ReasonAsync(response, ct)}.");
         if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"File search returned HTTP {(int)response.StatusCode}. Try another query or sign in again.");
+            throw new InvalidOperationException(
+                $"File search returned HTTP {(int)response.StatusCode}{await ReasonAsync(response, ct)}. Try another query or sign in again.");
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         var container = document.RootElement.GetProperty("value")[0].GetProperty("hitsContainers")[0];
         var files = new List<FileResult>();
@@ -357,7 +359,7 @@ public sealed class FilesSource : IDisposable
         // Use the same ranked people source as People Companion, not chat or meeting contents.
         using var response = await SendAsync(TokenResource.Outlook, HttpMethod.Post,
             $"{tokens.Host}/search/api/v1/suggestions", PeopleSuggestions.CreateRequest("", 25, organizationUsersOnly: true), ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, HttpMethod.Post, "/search/api/v1/suggestions", ct);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         var ids = new List<Guid>();
         foreach (var group in json.RootElement.GetProperty("Groups").EnumerateArray())
@@ -392,8 +394,40 @@ public sealed class FilesSource : IDisposable
     private async Task<JsonDocument> ReadJsonAsync(string resource, string url, CancellationToken ct)
     {
         using var response = await SendAsync(resource, HttpMethod.Get, url, null, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, HttpMethod.Get, new Uri(url).AbsolutePath, ct);
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+    }
+
+    // Keep Microsoft's error code and reason so a rejected sign-in can be diagnosed from the message alone.
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, HttpMethod method, string path, CancellationToken ct)
+    {
+        if (response.IsSuccessStatusCode) return;
+        var request = $"{method.Method} {path} returned HTTP {(int)response.StatusCode}{await ReasonAsync(response, ct)}";
+        throw new HttpRequestException(response.StatusCode == HttpStatusCode.Unauthorized
+            ? $"Microsoft rejected the sign-in token. {request}. Use Switch account to sign in again."
+            : $"{request}.", null, response.StatusCode);
+    }
+
+    private static async Task<string> ReasonAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        var parts = new List<string>();
+        try
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            if (json.RootElement.ValueKind == JsonValueKind.Object &&
+                json.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+                parts.Add(string.Join(": ", new[] { Read(error, "code"), Read(error, "message") }.Where(s => s.Length > 0)));
+        }
+        catch (JsonException) { }
+        // Only the challenge's error fields are kept. Claims and token text are never shown.
+        if (response.Headers.TryGetValues("WWW-Authenticate", out var challenges))
+            foreach (var challenge in challenges)
+                parts.AddRange(Regex.Matches(challenge, @"\b(error|error_description)=""([^""]*)""", RegexOptions.IgnoreCase)
+                    .Select(m => m.Groups[2].Value));
+        var reason = Regex.Replace(Regex.Replace(string.Join("; ", parts.Where(s => s.Length > 0)), @"\s+", " "),
+            @"eyJ[\w-]*\.[\w-]*\.[\w-]*", "[token]").Trim();
+        if (reason.Length > 300) reason = reason[..299] + "…";
+        return reason.Length == 0 ? "" : $" ({reason})";
     }
 
     private async Task<HttpResponseMessage> SendAsync(string resource, HttpMethod method, string url, object? body, CancellationToken ct)

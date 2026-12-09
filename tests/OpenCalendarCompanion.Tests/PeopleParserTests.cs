@@ -103,17 +103,31 @@ public class PeopleParserTests
     }
 
     [Fact]
-    public void MapUserFallsBackToUpnAndCollectsPhones()
+    public void MapUserFallsBackToUpnAndLabelsPhones()
     {
         var u = JsonNode.Parse("""
             {"id":"1","displayName":"Grace","mail":null,"userPrincipalName":"grace@example.com",
-             "businessPhones":["+1 555"],"mobilePhone":"+1 555"}
+             "businessPhones":["+1 555","+1 556"],"mobilePhone":"+1 555"}
             """)!;
 
         var p = PeopleSource.MapUser(u);
 
         Assert.Equal("grace@example.com", p.Email);
-        Assert.Equal(["+1 555"], p.Phones);
+        Assert.Equal([new Phone("+1 555", "Business"), new Phone("+1 556", "Business")], p.Phones);
+        Assert.Equal(new Phone("+1 557", "Mobile"), Assert.Single(PeopleSource.MapUser(JsonNode.Parse("""{"mobilePhone":"+1 557"}""")!).Phones));
+    }
+
+    [Fact]
+    public void SuggestionsKeepPhoneTypes()
+    {
+        var json = JsonNode.Parse("""
+            {"Groups":[{"Suggestions":[{"DisplayName":"Ada","Phones":[
+              {"Number":"+1 555","Type":"Business"},{"Number":"+1 556","Type":"Mobile"},{"Number":"+1 555","Type":"Home"},"+1 557"]}]}]}
+            """)!;
+
+        var person = Assert.Single(PeopleSource.ParseSuggestions(json));
+
+        Assert.Equal([new Phone("+1 555", "Business"), new Phone("+1 556", "Mobile"), new Phone("+1 557", null)], person.Phones);
     }
 
     [Fact]
@@ -131,6 +145,47 @@ public class PeopleParserTests
         Assert.Contains("DisplayName", entity["Fields"]!.AsArray().Select(v => v!.GetValue<string>()));
         Assert.Equal("Person", entity["Filter"]?["And"]?[0]?["Or"]?[0]?["Term"]?["PeopleType"]?.GetValue<string>());
         Assert.Equal("owa.react.people", request["Scenario"]?["Name"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task SearchAddsPeopleWhoseDepartmentMatchesAfterOutlookResults()
+    {
+        var graphUrls = new List<string>();
+        using var client = new HttpClient(new DepartmentHandler(graphUrls));
+        var source = new PeopleSource(new StubTokenProvider(), client);
+
+        var people = await source.SearchAsync("Dev's", 25);
+
+        Assert.Equal(["Ada", "Ben", "Cy"], people.Select(p => p.Name));
+        Assert.Equal("Developer Tools", people[1].Department);
+        var url = Assert.Single(graphUrls);
+        Assert.Contains("$filter=startsWith(department,'Dev''s')", Uri.UnescapeDataString(url));
+        Assert.Contains("$top=25", url);
+
+        graphUrls.Clear();
+        await source.SearchAsync("D", 25);
+        Assert.Empty(graphUrls);
+    }
+
+    [Fact]
+    public async Task SearchKeepsOutlookResultsWhenDepartmentLookupFails()
+    {
+        using var client = new HttpClient(new DepartmentHandler([], graphStatus: HttpStatusCode.Forbidden));
+        var people = await new PeopleSource(new StubTokenProvider(), client).SearchAsync("Dev", 25);
+        Assert.Equal(["Ada"], people.Select(p => p.Name));
+    }
+
+    sealed class DepartmentHandler(List<string> graphUrls, HttpStatusCode graphStatus = HttpStatusCode.OK) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.Host != "graph.microsoft.com")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
+                    """{"Groups":[{"Suggestions":[{"DisplayName":"Ada","ExternalDirectoryObjectId":"a","EmailAddresses":["ada@example.com"]}]}]}""") });
+            lock (graphUrls) graphUrls.Add(request.RequestUri.OriginalString);
+            return Task.FromResult(new HttpResponseMessage(graphStatus) { Content = new StringContent(
+                """{"value":[{"id":"c","displayName":"Cy","department":"Developer Tools"},{"id":"a","displayName":"Ada"},{"id":"b","displayName":"Ben","department":"Developer Tools"}]}""") });
+        }
     }
 
     [Fact]
@@ -162,6 +217,7 @@ public class PeopleParserTests
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.Content == null && !imageResponse) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"value":[]}""") };
             Uri = request.RequestUri;
             if (imageResponse)
             {

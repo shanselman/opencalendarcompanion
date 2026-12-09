@@ -13,8 +13,17 @@ const context = vm.createContext({
   fmtTime: { format: (date) => `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}` },
   fmtAgendaDay: { format: (date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}` },
   addDays: (date, days) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days),
+  calendarOf: (ev) => ev.calendar,
 });
 vm.runInContext(source.slice(start, end), context);
+
+test("events from extra calendars name their calendar", () => {
+  const tooltip = context.eventTooltip({
+    subject: "Swimming", s: new Date(2026, 11, 4, 18), e: new Date(2026, 11, 4, 19),
+    calendar: { name: "Personal (Gmail)" },
+  });
+  assert.equal(tooltip.split("\n").at(-1), "Calendar: Personal (Gmail)");
+});
 
 test("timed events expose full subject, times, location, and organizer", () => {
   const tooltip = context.eventTooltip({
