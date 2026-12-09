@@ -198,6 +198,8 @@ function onShown() {
   if (Date.now() - state.lastShown > 10 * 60000) { delete cache.top; delete cache.recent; render(); }
   else if (meetingSlot) fillMeetingSlot(meetingSlot);
   state.lastShown = Date.now();
+  // Leave focus alone on a contact card so Backspace and Esc still go back.
+  if (!state.stack.length) { $("search").focus(); $("search").select(); }
 }
 
 // ---------- current meeting (top of the Top tab) ----------

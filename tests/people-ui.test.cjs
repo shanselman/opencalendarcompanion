@@ -28,7 +28,8 @@ class Element {
   addEventListener(name, fn) { this.listeners[name] = fn; }
   getBoundingClientRect() { return { width: 220, height: 250 }; }
   querySelector(tag) { return this.children.find((c) => c.tagName === tag.toUpperCase()); }
-  focus() {}
+  focus() { this.focused = true; }
+  select() { this.selected = true; }
   click() { this.listeners.click?.({ target: this, currentTarget: this }); }
 }
 
@@ -148,4 +149,15 @@ test("opening a contact adds the username when directory details arrive", async 
   rows.at(-1).listeners.contextmenu({ preventDefault() {}, clientX: 20, clientY: 20 });
   app.get("menu").children.find((c) => c.textContent === "Copy username").click();
   assert.equal(app.messages.at(-1).text, username);
+});
+
+test("showing the window puts the cursor in Search, except on a contact card", () => {
+  const app = people();
+  app.run("onShown()");
+  assert.equal(app.get("search").focused, true);
+  assert.equal(app.get("search").selected, true);
+
+  const other = people();
+  other.run("state.stack.push(person); onShown()", person);
+  assert.notEqual(other.get("search").focused, true);
 });
