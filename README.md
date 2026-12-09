@@ -54,7 +54,7 @@ Read-only by design. Creating or editing events opens Outlook on the web by defa
 
 - **Top**: the people you work with most, ranked by Outlook, with photos.
 - **In your current meeting**: while you're in a meeting, a card at the top of **Top** shows who's in it. Click it to see everyone.
-- **Search** your organization's directory and your contacts.
+- **Search** your organization's directory and your contacts. Typing the start of a department name (two or more letters) also lists people in that department.
 - **Recent**: people from your meetings over the last three weeks.
 - **Favorites**: star anyone; favorites are kept on this PC.
 - **My org** and every person's card: who they report to, all the way up, their direct reports, and who they work with. Click anyone to keep exploring.

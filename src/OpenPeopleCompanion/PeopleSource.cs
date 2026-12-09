@@ -35,11 +35,27 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
     public void Reset() { photos.Clear(); managers.Clear(); myEmail = null; }
 
     // An empty query returns the people you work with most, ranked by Outlook.
+    // Outlook doesn't match departments, so people whose department starts with the query follow its results.
     public async Task<IReadOnlyList<Person>> SearchAsync(string query, int size, CancellationToken ct = default)
     {
+        var department = query.Trim().Length >= 2 ? DepartmentAsync(query.Trim(), size, ct) : null;
         var body = PeopleSuggestions.CreateRequest(query, size);
         var json = await SendJsonAsync(TokenResource.Outlook, HttpMethod.Post, $"{tokens.Host}/search/api/v1/suggestions", body, ct);
-        return ParseSuggestions(json);
+        var people = ParseSuggestions(json);
+        if (department == null) return people;
+        var seen = people.Select(p => p.Id ?? p.Email).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. people, .. (await department).Where(p => (p.Id ?? p.Email) is not { } key || seen.Add(key))];
+    }
+
+    async Task<List<Person>> DepartmentAsync(string query, int size, CancellationToken ct)
+    {
+        try
+        {
+            var filter = Uri.EscapeDataString($"startsWith(department,'{query.Replace("'", "''")}')");
+            var json = await SendJsonAsync(TokenResource.Graph, HttpMethod.Get, $"https://graph.microsoft.com/v1.0/users?$filter={filter}&$select={UserFields}&$top={size}", null, ct);
+            return Sort(Arr(Get(json, "value")).OfType<JsonNode>().Select(MapUser));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return []; }
     }
 
     internal static IReadOnlyList<Person> ParseSuggestions(JsonNode json)
