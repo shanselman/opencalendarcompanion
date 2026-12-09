@@ -30,6 +30,8 @@ Files is available from source until a published release includes `OpenFilesComp
 
 Each app checks GitHub for a new version a few seconds after it starts, and asks before updating. All companion exes ship in the same zip, so updating from any app updates all files in that folder; running companion apps close for the update, then the app that started it reopens. The updater checks that every required executable exists before installing. You can also choose **Check for updates...** from the tray menu. When upgrading manually from Calendar v0.1.x, exit the running apps and extract the new ZIP over your existing Calendar folder to keep its pinned shortcut working.
 
+IT admins can turn off update checks by setting the `DisableUpdateCheck` DWORD to `1` under `HKLM\Software\Policies\OpenCompanion` (all users) or `HKCU\Software\Policies\OpenCompanion` (one user). **Check for updates...** then says updates are managed by the administrator.
+
 ## Features
 
 - **Pin it to the taskbar.** Clicking its taskbar button opens the calendar right above that button; click again (or click away) to tuck it away. The tray icon and **Win+Alt+C** work too, reopening on the last monitor used.

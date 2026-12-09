@@ -166,9 +166,6 @@ public sealed partial class PopupForm : Form
             Post(new { type = "shown" });
             return;
         }
-        // No taskbar click to go by (hotkey, tray menu, first open after --background): use the button lookup.
-        if (anchor == null && lastAnchor == null && taskbarButton is { IsCompletedSuccessfully: true, Result: { } button })
-            lastAnchor = button;
         var screen = Screen.FromPoint(screenPreference.Select(anchor, Cursor.Position));
         screenPreference.Remember(screen.Bounds.Location);
         var wa = screen.WorkingArea;
@@ -188,7 +185,9 @@ public sealed partial class PopupForm : Form
         var x = wa.Left > screen.Bounds.Left ? wa.Left + margin : wa.Right - w - margin;
         var y = wa.Top > screen.Bounds.Top ? wa.Top + margin : wa.Bottom - h - margin;
         if (anchor is { } a && screen.Bounds.Contains(a) && !wa.Contains(a)) lastAnchor = a;
-        else if (anchor != null) lastAnchor = null;
+        // No taskbar click to go by (Start menu, hotkey, tray menu, first open after --background): use the button lookup.
+        else if (anchor != null || lastAnchor == null)
+            lastAnchor = taskbarButton is { IsCompletedSuccessfully: true, Result: { } button } ? button : null;
         if (lastAnchor is { } p && screen.Bounds.Contains(p))
         {
             var horizontalTaskbar = wa.Width == screen.Bounds.Width;

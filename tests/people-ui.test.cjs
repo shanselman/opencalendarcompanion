@@ -28,7 +28,8 @@ class Element {
   addEventListener(name, fn) { this.listeners[name] = fn; }
   getBoundingClientRect() { return { width: 220, height: 250 }; }
   querySelector(tag) { return this.children.find((c) => c.tagName === tag.toUpperCase()); }
-  focus() {}
+  focus() { this.focused = true; }
+  select() { this.selected = true; }
   click() { this.listeners.click?.({ target: this, currentTarget: this }); }
 }
 
@@ -166,4 +167,15 @@ test("an org chart error shows below the contact card instead of over it", async
   const before = app.messages.filter((m) => m.type === "org").length;
   error.children.at(-1).click();
   assert.equal(app.messages.filter((m) => m.type === "org").length, before + 1);
+});
+
+test("showing the window puts the cursor in Search, except on a contact card", () => {
+  const app = people();
+  app.run("onShown()");
+  assert.equal(app.get("search").focused, true);
+  assert.equal(app.get("search").selected, true);
+
+  const other = people();
+  other.run("state.stack.push(person); onShown()", person);
+  assert.notEqual(other.get("search").focused, true);
 });
