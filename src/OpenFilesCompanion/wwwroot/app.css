@@ -15,7 +15,7 @@
 html, body { height: 100%; margin: 0; }
 body {
   display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text);
-  font: 14px/1.35 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; user-select: none;
+  font: 14px/1.35 "Segoe UI", system-ui, sans-serif; user-select: none;
 }
 button, input, select { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; border-radius: 6px; }
@@ -24,7 +24,7 @@ button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 svg { fill: currentColor; }
 .top { display: flex; align-items: center; padding: 14px 12px 6px 20px; }
-.title { display: flex; align-items: center; gap: 10px; flex: 1; font-size: 15px; cursor: move; touch-action: none; }
+.title { display: flex; align-items: center; gap: 10px; flex: 1; font-size: 14px; font-weight: 600; cursor: move; touch-action: none; }
 #reset-search { padding: 6px 10px; color: var(--brand); font-size: 13px; white-space: nowrap; }
 .logo { width: 22px; height: 22px; color: var(--brand); }
 .icon-btn { width: 32px; height: 32px; display: grid; place-items: center; flex: none; }

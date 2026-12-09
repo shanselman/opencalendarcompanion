@@ -45,6 +45,8 @@ if (host) {
       const label = state.dock.side ? "Undock" : "Dock as sidebar";
       $("dock").title = label;
       $("dock").setAttribute("aria-label", label);
+    } else if (m.type === "theme") {
+      state.theme = m.theme;
     } else if (m.type === "teamsAvailable") {
       state.teamsAvailable = m.available === true;
     } else if (m.type === "keepOpenChanged") {
@@ -142,6 +144,7 @@ const state = {
   opener: ["classic", "teams"].includes(localStorage.getItem("appointmentOpener")) ? localStorage.getItem("appointmentOpener") : "web",
   teamsAvailable: false,
   keepOpen: localStorage.getItem("keepOpen") === "true",
+  theme: "system",
   showAllDay: localStorage.getItem("showAllDay") !== "false",
   range: null,          // { start, end } currently loaded
   events: [],
@@ -779,6 +782,9 @@ $("more").onclick = (e) => {
       { role: "menuitemradio", "aria-checked": String(eventOpener() === "classic") }],
     state.teamsAvailable && ["Open events in Teams", () => setOpener("teams"),
       { role: "menuitemradio", "aria-checked": String(eventOpener() === "teams") }],
+    "-",
+    ...[["system", "Match Windows theme"], ["light", "Light theme"], ["dark", "Dark theme"]].map(([t, label]) =>
+      [label, () => send({ type: "theme", theme: t }), { role: "menuitemradio", "aria-checked": String(state.theme === t) }]),
     "-",
     ["About Open Calendar Companion", () => send({ type: "open", url: "https://github.com/shanselman/opencalendarcompanion" })],
   ]);

@@ -28,7 +28,8 @@ class Element {
   addEventListener(name, fn) { this.listeners[name] = fn; }
   getBoundingClientRect() { return { width: 220, height: 250 }; }
   querySelector(tag) { return this.children.find((c) => c.tagName === tag.toUpperCase()); }
-  focus() {}
+  focus() { this.focused = true; }
+  select() { this.selected = true; }
   click() { this.listeners.click?.({ target: this, currentTarget: this }); }
 }
 
@@ -161,4 +162,15 @@ test("phone numbers are labeled by type, and plain saved numbers still show as P
   assert.deepEqual(labels(["+1 555 0100"]), ["Phone: +1 555 0100"]);
   const none = app.run("facts(person)", { ...person, phones: [] }).children.find((c) => c.children[0].textContent === "Phone");
   assert.equal(none.children[1].textContent, "Not available");
+});
+
+test("showing the window puts the cursor in Search, except on a contact card", () => {
+  const app = people();
+  app.run("onShown()");
+  assert.equal(app.get("search").focused, true);
+  assert.equal(app.get("search").selected, true);
+
+  const other = people();
+  other.run("state.stack.push(person); onShown()", person);
+  assert.notEqual(other.get("search").focused, true);
 });

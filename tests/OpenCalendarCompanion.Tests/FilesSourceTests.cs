@@ -180,6 +180,38 @@ public class FilesSourceTests
     }
 
     [Fact]
+    public async Task RejectedAccountTokenReportsMicrosoftReasonWithoutClaimsOrToken()
+    {
+        var tokens = new Tokens();
+        using var client = new HttpClient(new Handler((request, _) =>
+        {
+            Assert.Equal("/v1.0/me", request.RequestUri!.AbsolutePath);
+            var response = Unauthorized("InvalidAuthenticationToken", "Continuous access evaluation resulted in challenge.");
+            response.Headers.TryAddWithoutValidation("WWW-Authenticate",
+                "Bearer authorization_uri=\"https://login.microsoftonline.com/common/oauth2/authorize\", error=\"insufficient_claims\", claims=\"eyJzZWNyZXQiOnRydWV9\"");
+            return Task.FromResult(response);
+        }, raw: true));
+        using var source = new FilesSource(tokens, client);
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => source.SearchAsync("*", [], 0));
+        Assert.Equal(HttpStatusCode.Unauthorized, error.StatusCode);
+        Assert.Equal("Microsoft rejected the sign-in token. GET /v1.0/me returned HTTP 401 " +
+            "(InvalidAuthenticationToken: Continuous access evaluation resulted in challenge.; insufficient_claims). " +
+            "Use Switch account to sign in again.", error.Message);
+        Assert.Equal(1, tokens.Invalidations);
+    }
+
+    [Fact]
+    public async Task RejectedSearchTokenReportsMicrosoftReasonAndRedactsTokenText()
+    {
+        using var client = new HttpClient(new Handler((_, _) => Task.FromResult(
+            Unauthorized("InvalidAuthenticationToken", "Token eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl\r\nis expired."))));
+        using var source = new FilesSource(new Tokens(), client);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => source.SearchAsync("*", [], 0));
+        Assert.Equal("File search returned HTTP 401 (InvalidAuthenticationToken: Token [token] is expired.). " +
+            "Try another query or sign in again.", error.Message);
+    }
+
+    [Fact]
     public async Task PersonalFilesAcrossPagesPrecedeCircleAndOtherFilesWithoutOverlap()
     {
         const string manager = "00000000-0000-0000-0000-000000000002";
@@ -493,6 +525,11 @@ public class FilesSourceTests
             "lastModifiedDateTime":"2026-12-05T12:00:00Z","createdDateTime":"2026-11-01T12:00:00Z"
             }}]}]}]}
             """)
+    };
+
+    static HttpResponseMessage Unauthorized(string code, string message) => new(HttpStatusCode.Unauthorized)
+    {
+        Content = new StringContent(JsonSerializer.Serialize(new { error = new { code, message } }))
     };
 
     sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, bool raw = false) : HttpMessageHandler
