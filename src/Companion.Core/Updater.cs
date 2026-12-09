@@ -44,6 +44,18 @@ static class Updater
                 throw new InvalidDataException($"The update is missing {id}.exe. No applications were closed or updated.");
     }
 
+    // Updating replaces the exes in place, so it needs to create files in their folder.
+    internal static bool CanWriteTo(string? folder)
+    {
+        if (string.IsNullOrEmpty(folder)) return false;
+        try
+        {
+            using (File.Create(Path.Combine(folder, $".update-check-{Guid.NewGuid():N}.tmp"), 1, FileOptions.DeleteOnClose)) { }
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
     public static async Task CheckAsync(AppInfo app, bool interactive)
     {
         if (UpdatesDisabledByPolicy())
@@ -58,6 +70,15 @@ static class Updater
         var installing = false;
         try
         {
+            // Installed somewhere we can't write (e.g. Program Files on a managed PC): an update can only
+            // fail, so don't offer one. IT updates this copy by redeploying the zip.
+            var folder = Path.GetDirectoryName(Environment.ProcessPath);
+            if (!CanWriteTo(folder))
+            {
+                if (interactive) Prompt($"Updates are turned off because {app.Name} can't write to its folder:\n{folder}\n\n" +
+                    "Your administrator can update it by replacing the files.", app.Name);
+                return;
+            }
             manager ??= CreateManager(app, RuntimeInformation.ProcessArchitecture);
             if (!interactive) await Task.Delay(TimeSpan.FromSeconds(5));
             var available = await manager.CheckForUpdatesAsync();

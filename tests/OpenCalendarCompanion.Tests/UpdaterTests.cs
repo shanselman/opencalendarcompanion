@@ -72,4 +72,18 @@ public class UpdaterTests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void UpdatesNeedAWritableInstallFolder()
+    {
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            Assert.True(Updater.CanWriteTo(folder));
+            Assert.Empty(Directory.GetFiles(folder)); // the probe file cleans up after itself
+            Assert.False(Updater.CanWriteTo(Path.Combine(folder, "missing")));
+            Assert.False(Updater.CanWriteTo(null));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
 }

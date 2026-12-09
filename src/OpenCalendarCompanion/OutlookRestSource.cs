@@ -10,13 +10,20 @@ namespace OpenCalendarCompanion;
 public sealed record CalendarEvent(
     string Id, string Subject, string Start, string End, bool IsAllDay, bool IsCancelled,
     string ShowAs, string Response, string? Location, string? Organizer, string? OrganizerEmail,
-    bool IsOrganizer, bool IsRecurring, string? Category, string? JoinUrl, string? WebLink, string? Preview);
+    bool IsOrganizer, bool IsRecurring, string? Category, string? JoinUrl, string? WebLink, string? Preview,
+    string? CalendarId = null);
 
-public sealed record CalendarData(IReadOnlyList<CalendarEvent> Events, IReadOnlyDictionary<string, string> Categories);
+public sealed record CalendarInfo(string Id, string Name, string? Color, string? HexColor, bool IsDefault, string? Owner);
+
+public sealed record CalendarData(
+    IReadOnlyList<CalendarEvent> Events, IReadOnlyDictionary<string, string> Categories,
+    IReadOnlyList<CalendarInfo>? Calendars = null, IReadOnlyList<string>? FailedCalendars = null);
 
 public interface ICalendarSource
 {
-    Task<CalendarData> GetAsync(DateTime start, DateTime end, CancellationToken ct = default);
+    Task<CalendarData> GetAsync(DateTime start, DateTime end, CancellationToken ct = default) =>
+        GetAsync(start, end, [], ct);
+    Task<CalendarData> GetAsync(DateTime start, DateTime end, IReadOnlyCollection<string> extraCalendarIds, CancellationToken ct = default);
 }
 
 // Reads the signed-in user's calendar from the Outlook REST API (the same API Outlook on the web uses).
@@ -26,18 +33,71 @@ sealed partial class OutlookRestSource(ITokenProvider tokens, HttpClient? client
     static readonly HttpClient SharedHttp = new();
     readonly HttpClient http = client ?? SharedHttp;
 
-    public async Task<CalendarData> GetAsync(DateTime start, DateTime end, CancellationToken ct = default)
+    public Task<CalendarData> GetAsync(DateTime start, DateTime end, CancellationToken ct = default) =>
+        GetAsync(start, end, [], ct);
+
+    // The default calendar is always loaded; extra calendars (for example a Gmail calendar shared with or
+    // subscribed in this mailbox) are loaded only when selected, and a failing one doesn't hide the rest.
+    public async Task<CalendarData> GetAsync(DateTime start, DateTime end, IReadOnlyCollection<string> extraCalendarIds, CancellationToken ct = default)
     {
         var categories = await GetCategoriesAsync(ct);
+        var calendars = await GetCalendarsAsync(ct);
+        var range = $"startDateTime={start:yyyy-MM-ddTHH:mm:ss}&endDateTime={end:yyyy-MM-ddTHH:mm:ss}&$top=250&$orderby=Start/DateTime&$select={Select}";
+        var events = await GetEventsAsync($"{tokens.Host}/api/v2.0/me/calendarview?{range}", null, ct);
+        var failed = new List<string>();
+        foreach (var calendar in calendars.Where(c => !c.IsDefault && extraCalendarIds.Contains(c.Id)))
+        {
+            try
+            {
+                events.AddRange(await GetEventsAsync(
+                    $"{tokens.Host}/api/v2.0/me/calendars/{Uri.EscapeDataString(calendar.Id)}/calendarview?{range}", calendar.Id, ct));
+            }
+            catch (HttpRequestException) { failed.Add(calendar.Name); }
+        }
+        return new CalendarData(events, categories, calendars, failed);
+    }
+
+    async Task<List<CalendarEvent>> GetEventsAsync(string? url, string? calendarId, CancellationToken ct)
+    {
         var events = new List<CalendarEvent>();
-        string? url = $"{tokens.Host}/api/v2.0/me/calendarview?startDateTime={start:yyyy-MM-ddTHH:mm:ss}&endDateTime={end:yyyy-MM-ddTHH:mm:ss}&$top=250&$orderby=Start/DateTime&$select={Select}";
         while (url != null)
         {
             var json = await GetJsonAsync(url, ct);
-            foreach (var e in json["value"]!.AsArray()) events.Add(Map(e!));
+            foreach (var e in json["value"]!.AsArray())
+            {
+                var ev = Map(e!);
+                // Subscribed calendars (e.g. Google) can deliver HTML-escaped subjects like "A &amp; B".
+                events.Add(calendarId == null ? ev : ev with { CalendarId = calendarId, Subject = System.Net.WebUtility.HtmlDecode(ev.Subject) });
+            }
             url = (string?)json["@odata.nextLink"];
         }
-        return new CalendarData(events, categories);
+        return events;
+    }
+
+    async Task<IReadOnlyList<CalendarInfo>> GetCalendarsAsync(CancellationToken ct)
+    {
+        try
+        {
+            var calendars = new List<CalendarInfo>();
+            string? url = $"{tokens.Host}/api/v2.0/me/calendars?$top=100";
+            while (url != null)
+            {
+                var json = await GetJsonAsync(url, ct);
+                foreach (var c in json["value"]!.AsArray()) if (MapCalendar(c!) is { } calendar) calendars.Add(calendar);
+                url = (string?)json["@odata.nextLink"];
+            }
+            return calendars;
+        }
+        catch (HttpRequestException) { return []; }
+    }
+
+    internal static CalendarInfo? MapCalendar(JsonNode c)
+    {
+        string? S(JsonNode? n) => n?.GetValueKind() == JsonValueKind.String ? (string?)n : null;
+        var id = S(c["Id"]);
+        if (string.IsNullOrEmpty(id)) return null;
+        return new CalendarInfo(id, S(c["Name"]) ?? "Calendar", S(c["Color"]), S(c["HexColor"]),
+            c["IsDefaultCalendar"]?.GetValueKind() == JsonValueKind.True, S(c["Owner"]?["Address"]));
     }
 
     async Task<IReadOnlyDictionary<string, string>> GetCategoriesAsync(CancellationToken ct)

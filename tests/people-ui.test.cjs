@@ -73,6 +73,11 @@ function people() {
       await Promise.resolve();
       await Promise.resolve();
     },
+    replyOrgError: async (message) => {
+      const request = messages.filter((m) => m.type === "org").at(-1);
+      onMessage({ data: { type: "error", id: request.id, message } });
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+    },
   };
 }
 
@@ -162,6 +167,19 @@ test("phone numbers are labeled by type, and plain saved numbers still show as P
   assert.deepEqual(labels(["+1 555 0100"]), ["Phone: +1 555 0100"]);
   const none = app.run("facts(person)", { ...person, phones: [] }).children.find((c) => c.children[0].textContent === "Phone");
   assert.equal(none.children[1].textContent, "Not available");
+});
+
+test("an org chart error shows below the contact card instead of over it", async () => {
+  const app = people();
+  app.run("renderPerson(person)", person);
+  await app.replyOrgError("Response status code does not indicate success: 401");
+  assert.notEqual(app.get("status").hidden, false);
+  const error = descendants(app.get("scroller")).find((c) => c.className === "org-error");
+  assert.match(error.textContent, /^Couldn't load org chart\. .*401/);
+  assert.ok(descendants(app.get("scroller")).some((c) => c.className === "profile-head"));
+  const before = app.messages.filter((m) => m.type === "org").length;
+  error.children.at(-1).click();
+  assert.equal(app.messages.filter((m) => m.type === "org").length, before + 1);
 });
 
 test("showing the window puts the cursor in Search, except on a contact card", () => {
