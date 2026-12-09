@@ -432,6 +432,8 @@ function card(p) {
 
 // The sign-in name (UPN) without the domain, e.g. "dana" from "dana@contoso.com".
 const usernameOf = (p) => (p.upn || "").split("@")[0];
+// Favorites saved before phone types existed store plain numbers, which show as "Phone".
+const PHONE_LABELS = { Business: "Work phone", Mobile: "Mobile", Home: "Home phone" };
 
 function facts(p) {
   const field = (label, content) => h("div", { class: "fact" },
@@ -441,10 +443,12 @@ function facts(p) {
     h("button", { class: "copy-field", title: `Copy ${label}`, "aria-label": `Copy ${label}`,
       onclick: () => copyText(value, message) }, icon("copy")));
   const username = usernameOf(p);
+  const phones = (p.phones || []).map((n) => typeof n === "string" ? { number: n } : n).filter((n) => n.number);
   return h("div", { class: "facts" },
     field("Email", p.email ? copyable(p.email, "email address", "Email copied") : "Not available"),
     field("Username", username ? copyable(username, "username", "Username copied") : "Not available"),
-    field("Phone", p.phones?.length ? p.phones.map((n) => copyable(n, "phone number", "Number copied")) : "Not available"),
+    phones.length ? phones.map((n) => field(PHONE_LABELS[n.type] || "Phone", copyable(n.number, "phone number", "Number copied")))
+      : field("Phone", "Not available"),
     field("Office", h("span", { class: "contact-text selectable", title: p.office || "" }, p.office || "Not available")),
     field("Company", h("span", { class: "contact-text selectable", title: p.company || "" }, p.company || "Not available")));
 }
@@ -553,7 +557,7 @@ render();
 // ---------- demo data (used when opened outside the app, e.g. for screenshots) ----------
 function demoReply(type, m) {
   const P = (id, name, title, department, manager) => ({ id, name, email: id + "@example.com", upn: id + "@example.com", title, department,
-    office: "Building 42", company: "Contoso", phones: ["+1 555 0100"], manager });
+    office: "Building 42", company: "Contoso", phones: [{ number: "+1 555 0100", type: "Business" }, { number: "+1 555 0199", type: "Mobile" }], manager });
   const people = [
     P("dana", "Dana Whitfield", "Chief Executive Officer", "Office of the CEO", null),
     P("avery", "Avery Lee", "Corporate Vice President", "Developer Division", "dana"),

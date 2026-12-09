@@ -10,7 +10,10 @@ namespace OpenPeopleCompanion;
 
 public sealed record Person(
     string? Id, string Name, string? Email, string? Upn, string? Title, string? Department,
-    string? Office, string? Company, IReadOnlyList<string> Phones);
+    string? Office, string? Company, IReadOnlyList<Phone> Phones);
+
+// Type is "Business" or "Mobile" from Graph, or Outlook's own phone type; null when unknown.
+public sealed record Phone(string Number, string? Type);
 
 // Someone's place in the org: their managers (top of the org first), peers and direct reports.
 public sealed record OrgView(Person Person, IReadOnlyList<Person> Managers, IReadOnlyList<Person> Peers, IReadOnlyList<Person> Reports, bool HasMoreManagers = false);
@@ -53,7 +56,8 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
                 var email = Str(first) ?? Str(Get(first, "Address")) ?? Str(Get(s, "EmailAddress")) ?? Str(Get(s, "UserPrincipalName"));
                 var name = Str(Get(s, "DisplayName")) ?? email;
                 if (name == null) continue;
-                var phones = Arr(Get(s, "Phones")).Select(p => Str(p) ?? Str(Get(p, "Number"))).OfType<string>().Distinct().ToList();
+                var phones = Arr(Get(s, "Phones")).Select(p => Str(p) is { } n ? new Phone(n, null) : Str(Get(p, "Number")) is { } number ? new Phone(number, Str(Get(p, "Type"))) : null)
+                    .OfType<Phone>().DistinctBy(p => p.Number).ToList();
                 // Id is "objectId@tenantId".
                 var id = Str(Get(s, "ExternalDirectoryObjectId")) ?? Str(Get(s, "Id"))?.Split('@')[0];
                 list.Add(new Person(id, name, email, Str(Get(s, "UserPrincipalName")),
@@ -211,7 +215,9 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
 
     internal static Person MapUser(JsonNode u)
     {
-        var phones = Arr(Get(u, "businessPhones")).Select(Str).Append(Str(Get(u, "mobilePhone"))).OfType<string>().Distinct().ToList();
+        var phones = Arr(Get(u, "businessPhones")).Select(p => Str(p) is { } n ? new Phone(n, "Business") : null)
+            .Append(Str(Get(u, "mobilePhone")) is { } mobile ? new Phone(mobile, "Mobile") : null)
+            .OfType<Phone>().DistinctBy(p => p.Number).ToList();
         var email = Str(Get(u, "mail")) ?? Str(Get(u, "userPrincipalName"));
         return new Person(Str(Get(u, "id")), Str(Get(u, "displayName")) ?? email ?? "(Unknown)", email, Str(Get(u, "userPrincipalName")),
             Str(Get(u, "jobTitle")), Str(Get(u, "department")), Str(Get(u, "officeLocation")), Str(Get(u, "companyName")), phones);

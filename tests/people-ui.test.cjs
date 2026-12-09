@@ -149,3 +149,16 @@ test("opening a contact adds the username when directory details arrive", async 
   app.get("menu").children.find((c) => c.textContent === "Copy username").click();
   assert.equal(app.messages.at(-1).text, username);
 });
+
+test("phone numbers are labeled by type, and plain saved numbers still show as Phone", () => {
+  const app = people();
+  const labels = (phones) => app.run("facts(person)", { ...person, phones }).children
+    .filter((c) => c.children[1].children.some((v) => v.className === "copy-value"))
+    .filter((c) => !["Email", "Username"].includes(c.children[0].textContent))
+    .map((c) => `${c.children[0].textContent}: ${c.children[1].textContent}`);
+  assert.deepEqual(labels([{ number: "+1 555 0100", type: "Business" }, { number: "+1 555 0199", type: "Mobile" }, { number: "+1 555 0142", type: "Other" }]),
+    ["Work phone: +1 555 0100", "Mobile: +1 555 0199", "Phone: +1 555 0142"]);
+  assert.deepEqual(labels(["+1 555 0100"]), ["Phone: +1 555 0100"]);
+  const none = app.run("facts(person)", { ...person, phones: [] }).children.find((c) => c.children[0].textContent === "Phone");
+  assert.equal(none.children[1].textContent, "Not available");
+});
