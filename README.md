@@ -52,7 +52,7 @@ IT admins can turn off update checks by setting the `DisableUpdateCheck` DWORD t
 
 Read-only by design. Creating or editing events opens Outlook on the web by default. The **...** menu can switch this to Outlook Classic, which opens the matching appointment directly (if it can't find it, the event opens on the web instead), or to Teams when the Teams app is installed.
 
-**Keep open** in the **...** menu turns the popup into a normal window: it stays open when you click away, and you can drag it by its header to keep your calendar on a second monitor. Dragging the header of the undocked popup also turns Keep open on.
+**Keep open** in the **...** menu turns the popup into a normal window: it stays open when you click away, and you can drag it by its header to a second monitor. As you drag across displays, the popup snaps to the destination display's scale and fits its work area. Dragging the header of the undocked popup also turns Keep open on.
 
 ## People features
 

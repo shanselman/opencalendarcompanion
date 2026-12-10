@@ -6,6 +6,30 @@ namespace OpenCalendarCompanion.Tests;
 
 public class PopupScreenPreferenceTests
 {
+    [Theory]
+    [InlineData(144, 96, 420, 720, 80, 16)]
+    [InlineData(96, 144, 630, 1080, 180, 36)]
+    public void CrossMonitorDragScalesTheWindowAndGrabOffset(int sourceDpi, int targetDpi, int width, int height, int xOffset, int yOffset)
+    {
+        var bounds = PopupDragPlacement.AtCursor(new Point(-1200, 100), new Point(120, 24), sourceDpi, targetDpi,
+            new Size(420, 720), new Rectangle(-1920, -160, 1920, 1440));
+
+        Assert.Equal(new Rectangle(-1200 - xOffset, 100 - yOffset, width, height), bounds);
+    }
+
+    [Fact]
+    public void CrossMonitorDragFitsAShorterDisplayAndRecoversFullSizeOnReturn()
+    {
+        var logicalSize = new Size(420, 720);
+        var offset = new Point(150, 30);
+        var small = new Rectangle(1920, 200, 400, 600);
+        var large = new Rectangle(0, 0, 1920, 1200);
+
+        Assert.Equal(small, PopupDragPlacement.AtCursor(new Point(1921, 201), offset, 144, 96, logicalSize, small));
+        Assert.Equal(new Rectangle(1050, 120, 630, 1080),
+            PopupDragPlacement.AtCursor(new Point(1200, 180), offset, 144, 144, logicalSize, large));
+    }
+
     [Fact]
     public void LauncherAndHotkeyReturnToTheLastMonitor()
     {
