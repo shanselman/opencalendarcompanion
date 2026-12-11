@@ -211,3 +211,21 @@ test("showing the window puts the cursor in Search, except on a contact card", (
   other.run("state.stack.push(person); onShown()", person);
   assert.notEqual(other.get("search").focused, true);
 });
+
+test("current meeting card is omitted when there are no other attendees", async () => {
+  const app = people();
+  const meetingReq = app.messages.find((m) => m.type === "meeting");
+  assert.ok(meetingReq);
+  app.reply(meetingReq.id, { subject: "Focus time", start: "2026-01-01T09:30:00Z", end: "2026-01-01T10:30:00Z", people: [] });
+  await new Promise((resolve) => setImmediate(resolve));
+  const slot = app.run("meetingSlot");
+  assert.equal(slot.children.length, 0);
+
+  app.run("delete cache.meeting; fillMeetingSlot(meetingSlot)");
+  const nextReq = app.messages.filter((m) => m.type === "meeting").at(-1);
+  app.reply(nextReq.id, { subject: "Standup", start: "2026-01-01T09:30:00Z", end: "2026-01-01T10:30:00Z", people: [person] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(slot.children.length, 1);
+  assert.match(slot.children[0].textContent, /In your current meeting/);
+  assert.match(slot.children[0].textContent, /Standup/);
+});

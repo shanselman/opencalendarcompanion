@@ -35,9 +35,9 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
     readonly SemaphoreSlim photoGate = new(4);
     readonly SemaphoreSlim countGate = new(4);
 
-    Task<string?>? myEmail;
+    Task<IReadOnlyList<string>>? myAddresses;
 
-    public void Reset() { photos.Clear(); managers.Clear(); reportCounts.Clear(); myEmail = null; }
+    public void Reset() { photos.Clear(); managers.Clear(); reportCounts.Clear(); myAddresses = null; }
 
     // An empty query returns the people you work with most, ranked by Outlook.
     // Outlook doesn't match departments, so people whose department starts with the query follow its results.
@@ -119,24 +119,60 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
     {
         var now = DateTime.UtcNow;
         var url = $"{tokens.Host}/api/v2.0/me/calendarview?startDateTime={now:yyyy-MM-ddTHH:mm:ss}Z&endDateTime={now.AddMinutes(1):yyyy-MM-ddTHH:mm:ss}Z&$top=50" +
-            "&$select=Subject,Start,End,IsAllDay,IsCancelled,ResponseStatus,Attendees,Organizer";
+            "&$select=Subject,Start,End,IsAllDay,IsCancelled,IsOrganizer,ResponseStatus,Attendees,Organizer";
         var events = SendJsonAsync(TokenResource.Outlook, HttpMethod.Get, url, null, ct);
-        var mine = myEmail ??= GetUserAsync("me", ct).ContinueWith(t => t.IsCompletedSuccessfully ? t.Result?.Email : null, TaskScheduler.Default);
-        return ParseCurrentMeeting(await events, await mine ?? "", now);
+        var mine = MyAddressesAsync(ct);
+        return ParseCurrentMeeting(await events, await mine, now);
     }
 
-    internal static Meeting? ParseCurrentMeeting(JsonNode json, string myEmail, DateTime nowUtc)
+    async Task<IReadOnlyList<string>> MyAddressesAsync(CancellationToken ct)
     {
+        var task = myAddresses ??= LoadMyAddressesAsync();
+        var addresses = await task.WaitAsync(ct);
+        if (addresses.Count == 0 && ReferenceEquals(myAddresses, task)) myAddresses = null;
+        return addresses;
+    }
+
+    async Task<IReadOnlyList<string>> LoadMyAddressesAsync()
+    {
+        try
+        {
+            var user = await GetUserAsync("me", CancellationToken.None);
+            return new[] { user?.Email, user?.Upn }
+                .Where(a => !string.IsNullOrWhiteSpace(a))
+                .Select(a => a!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return []; }
+    }
+
+    internal static Meeting? ParseCurrentMeeting(JsonNode json, string myEmail, DateTime nowUtc) =>
+        ParseCurrentMeeting(json, string.IsNullOrWhiteSpace(myEmail) ? [] : [myEmail], nowUtc);
+
+    internal static Meeting? ParseCurrentMeeting(JsonNode json, IEnumerable<string> myAddresses, DateTime nowUtc)
+    {
+        var self = myAddresses.Where(a => !string.IsNullOrWhiteSpace(a)).ToList();
         Meeting? best = null;
         var bestStart = DateTime.MinValue;
         foreach (var e in Arr(Get(json, "value")))
         {
             if (Bool(Get(e, "IsAllDay")) || Bool(Get(e, "IsCancelled"))) continue;
-            if (Str(Get(Get(e, "ResponseStatus"), "Response")) == "Declined") continue;
+            var response = Str(Get(Get(e, "ResponseStatus"), "Response"));
+            if (string.Equals(response, "Declined", StringComparison.OrdinalIgnoreCase)) continue;
             if (Utc(Get(e, "Start")) is not { } start || Utc(Get(e, "End")) is not { } end || start > nowUtc || end <= nowUtc) continue;
+            var attendees = Arr(Get(e, "Attendees"));
+            if (attendees.Count == 0) continue;
+            var isOrganizer = Bool(Get(e, "IsOrganizer")) || string.Equals(response, "Organizer", StringComparison.OrdinalIgnoreCase);
+            var organizer = Get(Get(e, "Organizer"), "EmailAddress");
             var people = new List<Person>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { myEmail };
-            foreach (var p in Arr(Get(e, "Attendees")).Select(a => Get(a, "EmailAddress")).Prepend(Get(Get(e, "Organizer"), "EmailAddress")))
+            var seen = new HashSet<string>(self, StringComparer.OrdinalIgnoreCase);
+            if (isOrganizer && Str(Get(organizer, "Address")) is { } organizerEmail) seen.Add(organizerEmail);
+            var candidates = attendees
+                .Where(a => !string.Equals(Str(Get(a, "Type")), "Resource", StringComparison.OrdinalIgnoreCase))
+                .Select(a => Get(a, "EmailAddress"));
+            if (!isOrganizer) candidates = candidates.Prepend(organizer);
+            foreach (var p in candidates)
             {
                 var email = Str(Get(p, "Address"));
                 if (email == null || !email.Contains('@') || !seen.Add(email)) continue;
