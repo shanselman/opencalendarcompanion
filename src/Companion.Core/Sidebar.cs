@@ -84,7 +84,7 @@ public sealed partial class PopupForm
         {
             Padding = Padding.Empty;
             Cursor = Cursors.Default;
-            BackColor = Color.FromArgb(0x1F, 0x1F, 0x1F);
+            ApplyBackdrop(postTheme: true);
             SetCollapsed(false);
             SaveDock();
             Post(new { type = "dock", side, autoHide, compact });
@@ -105,6 +105,7 @@ public sealed partial class PopupForm
         var grip = (int)(4 * DeviceDpi / 96.0);
         Padding = side switch { "left" => new Padding(0, 0, grip, 0), "top" => new Padding(0, 0, 0, grip), _ => new Padding(grip, 0, 0, 0) };
         Cursor = CompactTop ? Cursors.Default : AtTop ? Cursors.SizeNS : Cursors.SizeWE;
+        ApplyBackdrop(postTheme: true);
         var light = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0) is 1;
         BackColor = light ? Color.FromArgb(0xD1, 0xD1, 0xD1) : Color.FromArgb(0x3F, 0x3F, 0x3F);
         Reposition();

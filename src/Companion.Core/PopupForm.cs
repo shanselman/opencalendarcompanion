@@ -68,26 +68,49 @@ public sealed partial class PopupForm : Form
         Controls.Add(view);
         if (Environment.GetEnvironmentVariable("OCC_PIN") == "1") keepOpen = true;
         Deactivate += (_, _) => { if (!keepOpen) HidePopup(); };
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
     }
 
     // Theme: "system" follows Windows; "light" or "dark" forces the page's prefers-color-scheme.
     // Apps with SeasonalThemes also accept "christmas" (a dark look) and "pride" (rainbow accents that follow Windows).
     string theme = "system";
+    bool micaActive;
     public string Theme => theme;
 
     public void SetTheme(string value)
     {
         theme = value is "light" or "dark" || app.SeasonalThemes && value is "christmas" or "pride" ? value : "system";
         Settings.SetValue("Theme", theme);
+        ApplyBackdrop(postTheme: true);
+    }
+
+    void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category != UserPreferenceCategory.General || IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(() => { if (!IsDisposed) ApplyBackdrop(postTheme: true); }); }
+        catch (InvalidOperationException) { }
+    }
+
+    void ApplyBackdrop(bool postTheme)
+    {
+        var dark = MicaBackdrop.IsDarkMode(theme, MicaBackdrop.WindowsUsesLightTheme());
+        var wantMica = MicaBackdrop.ShouldUseMica(
+            MicaBackdrop.IsWindows11MicaSupported(), MicaBackdrop.IsTransparencyEnabled(), theme, Docked);
+        micaActive = IsHandleCreated && MicaBackdrop.Apply(Handle, wantMica, dark);
+        if (!Docked) BackColor = micaActive ? Color.Black : (dark ? Color.FromArgb(0x1F, 0x1F, 0x1F) : Color.FromArgb(0xF5, 0xF5, 0xF5));
         if (suspension.IsSleeping) themeDirty = true;
         else ApplyThemeToWebView();
-        Post(new { type = "theme", theme });
+        if (postTheme) Post(new { type = "theme", theme, mica = micaActive });
     }
 
     void ApplyThemeToWebView()
     {
         if (view.CoreWebView2 is not { } cw) return;
         themeDirty = false;
+        var dark = MicaBackdrop.IsDarkMode(theme, MicaBackdrop.WindowsUsesLightTheme());
+        view.DefaultBackgroundColor = micaActive
+            ? Color.Transparent
+            : (dark ? Color.FromArgb(0x1F, 0x1F, 0x1F) : Color.FromArgb(0xF5, 0xF5, 0xF5));
         cw.Profile.PreferredColorScheme = theme switch
         {
             "light" => CoreWebView2PreferredColorScheme.Light,
@@ -200,7 +223,7 @@ public sealed partial class PopupForm : Form
         cw.NavigationCompleted += (_, _) =>
         {
             Post(new { type = "dock", side = dock, autoHide, compact });
-            Post(new { type = "theme", theme = Theme });
+            Post(new { type = "theme", theme = Theme, mica = micaActive });
             suspension.MarkReady();
         };
         SetTheme(Settings.GetValue("Theme") as string ?? "system");
@@ -459,6 +482,7 @@ public sealed partial class PopupForm : Form
     {
         if (disposing)
         {
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             suspension.Dispose();
             idleSuspendTimer.Dispose();
             hover.Dispose();

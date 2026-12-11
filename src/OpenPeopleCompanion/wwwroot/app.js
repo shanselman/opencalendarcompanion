@@ -32,6 +32,8 @@ if (host) {
       refresh();
     } else if (m.type === "shown") {
       onShown();
+    } else if (m.type === "theme") {
+      document.documentElement?.classList?.toggle("mica", m.mica === true);
     } else if (m.type === "keepOpenChanged") {
       setKeepOpen(m.on, false);
     }

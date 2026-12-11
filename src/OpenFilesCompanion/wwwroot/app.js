@@ -131,6 +131,8 @@ host?.addEventListener("message", ({ data: m }) => {
     invalidate(); search();
   } else if (m.type === "shown") {
     if (!$("search-view").hidden) $("query").focus();
+  } else if (m.type === "theme") {
+    document.documentElement?.classList?.toggle("mica", m.mica === true);
   } else if (m.type === "keepOpenChanged") {
     setKeepOpen(m.on, false);
   } else if (m.type === "settings") showSettings(true);

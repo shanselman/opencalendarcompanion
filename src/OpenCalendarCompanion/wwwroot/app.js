@@ -52,6 +52,7 @@ if (host) {
     } else if (m.type === "theme") {
       state.theme = m.theme;
       document.documentElement.dataset.theme = m.theme;
+      document.documentElement.classList?.toggle("mica", m.mica === true);
       updateSnow();
       render();
     } else if (m.type === "teamsAvailable") {
