@@ -869,6 +869,13 @@ function calendarsMenu(x, y) {
     : [c.name, () => toggleCalendar(c.id),
       { role: "menuitemcheckbox", "aria-checked": String(state.extraCalendars.has(c.id)) }]));
 }
+function themeMenu(x, y) {
+  showMenu(x, y, [
+    ["system", "Match Windows"], ["light", "Light"], ["dark", "Dark"],
+    ["christmas", "Christmas"], ["pride", "Pride"],
+  ].map(([t, label]) =>
+    [label, () => send({ type: "theme", theme: t }), { role: "menuitemradio", "aria-checked": String(state.theme === t) }]));
+}
 
 function toast(text) {
   const el = $("toast");
@@ -1008,9 +1015,7 @@ $("more").onclick = (e) => {
     state.teamsAvailable && ["Open in Teams", () => setOpener("teams"),
       { role: "menuitemradio", "aria-checked": String(eventOpener() === "teams") }],
     "-",
-    ...[["system", "Match Windows theme"], ["light", "Light theme"], ["dark", "Dark theme"], ["christmas", "Christmas theme"], ["pride", "Pride theme"]].map(([t, label]) =>
-      [label, () => send({ type: "theme", theme: t }), { role: "menuitemradio", "aria-checked": String(state.theme === t) }]),
-    "-",
+    ["Theme…", () => themeMenu(r.right - 220, r.bottom + 4)],
     ["Check for updates…", () => send({ type: "checkUpdates" })],
     ["About…", () => send({ type: "open", url: "https://github.com/shanselman/opencalendarcompanion" })],
   ]);

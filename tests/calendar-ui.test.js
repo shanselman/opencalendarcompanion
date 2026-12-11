@@ -519,3 +519,17 @@ test("Check for updates in the three-dot menu requests an update check and close
   assert.equal(app.messages.at(-1).type, "checkUpdates");
   assert.equal(app.get("menu").hidden, true);
 });
+
+test("Theme submenu opens all five themes and sends the selected theme", () => {
+  const app = calendar();
+  app.get("more").click();
+  assert.ok(!app.get("menu").children.some((c) => c.textContent === "Dark"));
+  app.get("menu").children.find((c) => c.textContent === "Theme…").click();
+  const items = app.get("menu").children;
+  assert.deepEqual(items.map((c) => c.textContent), ["Match Windows", "Light", "Dark", "Christmas", "Pride"]);
+  assert.equal(items[0].attributes["aria-checked"], "true");
+  items.find((c) => c.textContent === "Dark").click();
+  assert.equal(app.messages.at(-1).type, "theme");
+  assert.equal(app.messages.at(-1).theme, "dark");
+  assert.equal(app.get("menu").hidden, true);
+});
