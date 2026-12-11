@@ -402,18 +402,39 @@ public sealed class FilesSource : IDisposable
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, HttpMethod method, string path, CancellationToken ct)
     {
         if (response.IsSuccessStatusCode) return;
-        var request = $"{method.Method} {path} returned HTTP {(int)response.StatusCode}{await ReasonAsync(response, ct)}";
-        throw new HttpRequestException(response.StatusCode == HttpStatusCode.Unauthorized
-            ? $"Microsoft rejected the sign-in token. {request}. Use Switch account to sign in again."
-            : $"{request}.", null, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        var request = $"{method.Method} {path} returned HTTP {(int)response.StatusCode}{Reason(response, body)}";
+        if (response.StatusCode != HttpStatusCode.Unauthorized)
+            throw new HttpRequestException($"{request}.", null, response.StatusCode);
+        // A Conditional Access challenge asking for interaction (often after a network or location
+        // change) is satisfied by signing in again in the visible window, which keeps the session.
+        // Switching accounts only clears that session, so it is the wrong advice here.
+        var guidance = RequiresInteraction(response, body)
+            ? "Your security policy asked to verify this sign-in again, often after a network or location change. Use Sign in to verify. Switch account is only needed for a different account."
+            : "Use Switch account to sign in again.";
+        throw new HttpRequestException($"Microsoft rejected the sign-in token. {request}. {guidance}", null, response.StatusCode);
+    }
+
+    // The CAE claims challenge Microsoft sends when a policy needs the user to verify again.
+    private static bool RequiresInteraction(HttpResponseMessage response, string body)
+    {
+        if (body.Contains("InteractionRequired", StringComparison.OrdinalIgnoreCase)) return true;
+        if (response.Headers.TryGetValues("WWW-Authenticate", out var challenges))
+            foreach (var challenge in challenges)
+                if (Regex.IsMatch(challenge, @"\berror=""(insufficient_claims|interaction_required)""", RegexOptions.IgnoreCase))
+                    return true;
+        return false;
     }
 
     private static async Task<string> ReasonAsync(HttpResponseMessage response, CancellationToken ct)
+        => Reason(response, await response.Content.ReadAsStringAsync(ct));
+
+    private static string Reason(HttpResponseMessage response, string body)
     {
         var parts = new List<string>();
         try
         {
-            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            using var json = JsonDocument.Parse(body);
             if (json.RootElement.ValueKind == JsonValueKind.Object &&
                 json.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
                 parts.Add(string.Join(": ", new[] { Read(error, "code"), Read(error, "message") }.Where(s => s.Length > 0)));

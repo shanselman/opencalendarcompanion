@@ -186,18 +186,62 @@ public class FilesSourceTests
         using var client = new HttpClient(new Handler((request, _) =>
         {
             Assert.Equal("/v1.0/me", request.RequestUri!.AbsolutePath);
-            var response = Unauthorized("InvalidAuthenticationToken", "Continuous access evaluation resulted in challenge.");
-            response.Headers.TryAddWithoutValidation("WWW-Authenticate",
-                "Bearer authorization_uri=\"https://login.microsoftonline.com/common/oauth2/authorize\", error=\"insufficient_claims\", claims=\"eyJzZWNyZXQiOnRydWV9\"");
+            var response = Unauthorized("InvalidAuthenticationToken", "The access token is invalid or has expired.");
             return Task.FromResult(response);
         }, raw: true));
         using var source = new FilesSource(tokens, client);
         var error = await Assert.ThrowsAsync<HttpRequestException>(() => source.SearchAsync("*", [], 0));
         Assert.Equal(HttpStatusCode.Unauthorized, error.StatusCode);
         Assert.Equal("Microsoft rejected the sign-in token. GET /v1.0/me returned HTTP 401 " +
-            "(InvalidAuthenticationToken: Continuous access evaluation resulted in challenge.; insufficient_claims). " +
+            "(InvalidAuthenticationToken: The access token is invalid or has expired.). " +
             "Use Switch account to sign in again.", error.Message);
         Assert.Equal(1, tokens.Invalidations);
+    }
+
+    // https://github.com/shanselman/opencalendarcompanion/issues/30: a Conditional Access challenge
+    // asking for interaction should point at the non-destructive Sign in button, not Switch account.
+    [Theory]
+    [InlineData(true, false)]  // challenge announced only in the error body
+    [InlineData(false, true)]  // challenge announced only in the WWW-Authenticate header
+    public async Task InteractionRequiredChallengePointsToSignInInsteadOfSwitchAccount(bool inBody, bool inHeader)
+    {
+        var tokens = new Tokens();
+        using var client = new HttpClient(new Handler((request, _) =>
+        {
+            Assert.Equal("/v1.0/me", request.RequestUri!.AbsolutePath);
+            var message = inBody
+                ? "Continuous access evaluation resulted in challenge with result: InteractionRequired and code: LocationConditionEvaluationSatisfied."
+                : "Continuous access evaluation resulted in challenge.";
+            var response = Unauthorized("InvalidAuthenticationToken", message);
+            if (inHeader)
+                response.Headers.TryAddWithoutValidation("WWW-Authenticate",
+                    "Bearer authorization_uri=\"https://login.microsoftonline.com/common/oauth2/authorize\", error=\"insufficient_claims\", claims=\"eyJzZWNyZXQiOnRydWV9\"");
+            return Task.FromResult(response);
+        }, raw: true));
+        using var source = new FilesSource(tokens, client);
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => source.SearchAsync("*", [], 0));
+        Assert.Equal(HttpStatusCode.Unauthorized, error.StatusCode);
+        Assert.Contains("Use Sign in to verify", error.Message);
+        Assert.DoesNotContain("Use Switch account to sign in again", error.Message);
+        Assert.DoesNotContain("insufficient_claims\", claims", error.Message);
+        Assert.Equal(1, tokens.Invalidations);
+    }
+
+    [Fact]
+    public async Task InteractionRequiredChallengeStillHidesClaimsAndTokenText()
+    {
+        using var client = new HttpClient(new Handler((_, _) =>
+        {
+            var response = Unauthorized("InvalidAuthenticationToken",
+                "Continuous access evaluation resulted in challenge with result: InteractionRequired. Token eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl is expired.");
+            response.Headers.TryAddWithoutValidation("WWW-Authenticate",
+                "Bearer error=\"insufficient_claims\", claims=\"eyJzZWNyZXQiOnRydWV9\"");
+            return Task.FromResult(response);
+        }, raw: true));
+        using var source = new FilesSource(new Tokens(), client);
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => source.SearchAsync("*", [], 0));
+        Assert.Contains("InteractionRequired", error.Message);
+        Assert.DoesNotContain("eyJ", error.Message);
     }
 
     [Fact]
