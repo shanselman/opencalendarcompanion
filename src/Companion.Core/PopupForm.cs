@@ -245,7 +245,7 @@ public sealed partial class PopupForm : Form
     // Our pinned taskbar button, looked up once off the UI thread, for opens that don't start from a taskbar click.
     Task<Point?>? taskbarButton;
 
-    public void FindTaskbarButton(Point preferred) => taskbarButton = TaskbarPlacement.FindButtonAsync(preferred);
+    public void FindTaskbarButton(Point preferred) => taskbarButton = TaskbarPlacement.FindButtonAsync(preferred, app.AppUserModelId);
 
     // First open after a cold start. Launched from the pinned button, the cursor is still on it; otherwise
     // (Start menu, shortcut) open above the button if the lookup finds it in time.

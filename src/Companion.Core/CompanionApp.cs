@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 
@@ -12,6 +13,8 @@ public static class CompanionApp
         using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\{app.Id}.Show");
         if (!first) { showSignal.Set(); return; }
         using var exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ExitSignalName(app.Id));
+        // Set before creating windows so taskbar pins group by stable AppUserModelID across folder updates.
+        _ = SetCurrentProcessExplicitAppUserModelID(app.AppUserModelId);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -23,6 +26,9 @@ public static class CompanionApp
 
     // Lets the updater close a sibling app so its exe isn't locked while files are replaced.
     internal static string ExitSignalName(string id) => $@"Local\{id}.Exit";
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 }
 
 sealed class TrayContext : ApplicationContext

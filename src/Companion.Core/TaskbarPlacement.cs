@@ -9,10 +9,10 @@ namespace Companion;
 // taskbar names a pinned desktop app). Any failure just means "not found" and the popup uses its corner.
 static class TaskbarPlacement
 {
-    public static Task<Point?> FindButtonAsync(Point preferred) =>
-        Task.Run(() => { try { return Find(preferred); } catch { return null; } });
+    public static Task<Point?> FindButtonAsync(Point preferred, string? appUserModelId = null) =>
+        Task.Run(() => { try { return Find(preferred, appUserModelId); } catch { return null; } });
 
-    static Point? Find(Point preferred)
+    static Point? Find(Point preferred, string? appUserModelId)
     {
         if (Environment.ProcessPath is not { } exe) return null;
         var uia = (IUIAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e"))!)!;
@@ -25,7 +25,7 @@ static class TaskbarPlacement
             for (int i = 0, best = 0; i < buttons.Length; i++)
             {
                 var b = buttons.GetElement(i);
-                var rank = Rank(b.GetCurrentPropertyValue(30011 /* AutomationId */) as string, exe);
+                var rank = Rank(b.GetCurrentPropertyValue(30011 /* AutomationId */) as string, exe, appUserModelId);
                 if (rank > best) (button, best) = (b, rank);
             }
             if (button?.GetCurrentPropertyValue(30001 /* BoundingRectangle */) is double[] { Length: 4 } r && r[2] > 0 && r[3] > 0)
@@ -34,14 +34,15 @@ static class TaskbarPlacement
         return null;
     }
 
-    // 2: pinned from this exe. 1: pinned from a same-named exe elsewhere, because an update renames
-    // the folder (OpenCompanion-v0.2.1-win-x64 -> v0.4.1) but the pin keeps its original path. 0: not ours.
-    internal static int Rank(string? automationId, string exe)
+    // 3: explicit AppUserModelID match. 2: pinned from this exe. 1: pinned from a same-named exe elsewhere,
+    // because an update renames the folder (OpenCompanion-v0.2.1-win-x64 -> v0.4.1) but the pin keeps its path. 0: not ours.
+    internal static int Rank(string? automationId, string exe, string? appUserModelId = null)
     {
         if (automationId?.StartsWith("Appid: ", StringComparison.Ordinal) != true) return 0;
-        var path = automationId["Appid: ".Length..];
-        if (path.Equals(exe, StringComparison.OrdinalIgnoreCase)) return 2;
-        return Path.GetFileName(path).Equals(Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        var id = automationId["Appid: ".Length..];
+        if (!string.IsNullOrEmpty(appUserModelId) && id.Equals(appUserModelId, StringComparison.OrdinalIgnoreCase)) return 3;
+        if (id.Equals(exe, StringComparison.OrdinalIgnoreCase)) return 2;
+        return Path.GetFileName(id).Equals(Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase) ? 1 : 0;
     }
 
     internal static Rectangle? BoundsFor(Rectangle monitor)

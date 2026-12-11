@@ -10,12 +10,15 @@ public class TaskbarPlacementTests
     public void FindsThePinAfterAnUpdateRenamedTheFolder()
     {
         const string exe = @"C:\Users\me\Downloads\OpenCompanion-v0.4.1-win-x64\OpenCalendarCompanion.exe";
+        const string aumid = "OpenCompanion.OpenCalendarCompanion";
 
-        Assert.Equal(2, TaskbarPlacement.Rank("Appid: " + exe.ToUpperInvariant(), exe));
-        Assert.Equal(1, TaskbarPlacement.Rank(@"Appid: C:\Users\me\Downloads\OpenCompanion-v0.2.1-win-x64\OpenCalendarCompanion.exe", exe));
-        Assert.Equal(0, TaskbarPlacement.Rank(@"Appid: C:\Users\me\Downloads\OpenCompanion-v0.2.1-win-x64\OpenPeopleCompanion.exe", exe));
-        Assert.Equal(0, TaskbarPlacement.Rank("Appid: Microsoft.M365Companions_8wekyb3d8bbwe!Calendar", exe));
-        Assert.Equal(0, TaskbarPlacement.Rank(null, exe));
+        Assert.Equal(3, TaskbarPlacement.Rank("Appid: " + aumid.ToUpperInvariant(), exe, aumid));
+        Assert.Equal(2, TaskbarPlacement.Rank("Appid: " + exe.ToUpperInvariant(), exe, aumid));
+        Assert.Equal(1, TaskbarPlacement.Rank(@"Appid: C:\Users\me\Downloads\OpenCompanion-v0.2.1-win-x64\OpenCalendarCompanion.exe", exe, aumid));
+        Assert.Equal(0, TaskbarPlacement.Rank(@"Appid: C:\Users\me\Downloads\OpenCompanion-v0.2.1-win-x64\OpenPeopleCompanion.exe", exe, aumid));
+        Assert.Equal(0, TaskbarPlacement.Rank("Appid: OpenCompanion.OpenPeopleCompanion", exe, aumid));
+        Assert.Equal(0, TaskbarPlacement.Rank("Appid: Microsoft.M365Companions_8wekyb3d8bbwe!Calendar", exe, aumid));
+        Assert.Equal(0, TaskbarPlacement.Rank(null, exe, aumid));
     }
 
     [Theory]

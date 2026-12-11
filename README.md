@@ -34,7 +34,7 @@ IT admins can turn off update checks by setting the `DisableUpdateCheck` DWORD t
 
 ## Features
 
-- **Pin it to the taskbar.** Clicking its taskbar button opens the calendar next to that button; click again (or click away) to tuck it away. Clicking the tray icon opens it next to the tray instead. The popup leaves room for the taskbar, including an auto-hiding taskbar. **Win+Alt+C** reopens it on the last monitor used.
+- **Pin it to the taskbar.** Clicking its taskbar button opens the calendar next to that button; click again (or click away) to tuck it away. Clicking the tray icon opens it next to the tray instead. The popup leaves room for the taskbar, including an auto-hiding taskbar. **Win+Alt+C** reopens it on the last monitor used. Each app sets a stable `AppUserModelID` so taskbar pins keep grouping after folder-renaming updates (existing path-based pins can be unpinned and re-pinned once to pick it up).
 - **Day view**: a color-coded timeline that uses your Outlook category colors. It shows a now line, overlapping meetings side by side, and tentative meetings hatched.
 - **Agenda view**: an upcoming list grouped by day.
 - **Show or hide all-day events** from the **...** menu. They're shown by default; hiding them also removes them from search and the week strip's busy-day dots.

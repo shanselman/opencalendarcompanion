@@ -22,6 +22,7 @@ public sealed record AppInfo(
     // The UI has a horizontal layout, so the sidebar can also dock to the top of the screen.
     public bool CanDockTop { get; init; }
 
+    public string AppUserModelId => "OpenCompanion." + Id;
     public string DataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Id);
     public string VirtualHost => "app." + Id.ToLowerInvariant();
 }
