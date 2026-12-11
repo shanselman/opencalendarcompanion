@@ -77,7 +77,7 @@ public sealed partial class PopupForm : Form
     void SetKeepOpen(bool on)
     {
         keepOpen = on;
-        if (!Docked) TopMost = !on;
+        if (!Docked && WindowState != FormWindowState.Minimized) TopMost = !on;
         if (!on) keptBounds = null;
     }
 
@@ -173,7 +173,7 @@ public sealed partial class PopupForm : Form
         };
         SetTheme(Settings.GetValue("Theme") as string ?? "system");
         cw.Navigate($"https://{app.VirtualHost}/index.html");
-        WindowState = FormWindowState.Minimized;
+        MinimizePopup();
         Opacity = 1;
 
         var corner = 2; // DWMWCP_ROUND
@@ -277,6 +277,7 @@ public sealed partial class PopupForm : Form
 
         Bounds = bounds;
         if (Bounds != bounds) Bounds = bounds; // a kept spot on a monitor with another DPI gets rescaled once by WM_DPICHANGED
+        TopMost = !keepOpen;
         restoring = false;
         Cloak(false);
         Activate();
@@ -288,9 +289,11 @@ public sealed partial class PopupForm : Form
     {
         if (Docked) { if (autoHide) SetCollapsed(true); return; }
         if (!IsOpen) return;
-        WindowState = FormWindowState.Minimized;
+        MinimizePopup();
         lastHidden = DateTime.UtcNow;
     }
+
+    void MinimizePopup() => PopupWindowHiding.Minimize(Handle, GetForegroundWindow() == Handle);
 
     void Cloak(bool on)
     {
@@ -408,6 +411,7 @@ public sealed partial class PopupForm : Form
         base.OnFormClosed(e);
     }
 
+    [DllImport("user32.dll")] static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint vk);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -439,4 +443,37 @@ internal sealed class PopupScreenPreference
         onTaskbar || lastScreenPoint is null ? cursor : null;
     internal Point Select(Point? anchor, Point cursor) => anchor ?? lastScreenPoint ?? cursor;
     internal void Remember(Point screenPoint) => lastScreenPoint = screenPoint;
+}
+
+internal static class PopupWindowHiding
+{
+    internal const int SwMinimize = 6, SwShowMinNoActive = 7;
+    internal const uint SwpNoActivateZOrder = 0x0001 | 0x0002 | 0x0010; // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+    internal static readonly nint HwndNoTopMost = -2, HwndBottom = 1;
+
+    // Minimizing a TopMost window leaves it in the topmost Z-order band, ahead of normal windows in
+    // Alt+Tab. Drop WS_EX_TOPMOST and move it to the bottom without disturbing whatever has focus.
+    internal static void Minimize(nint handle, bool isForeground) =>
+        Minimize(handle, isForeground, SetWindowPos, ShowWindow);
+
+    internal static void Minimize(
+        nint handle,
+        bool isForeground,
+        Func<nint, nint, int, int, int, int, uint, bool> setWindowPos,
+        Func<nint, int, bool> showWindow)
+    {
+        if (isForeground)
+        {
+            setWindowPos(handle, HwndNoTopMost, 0, 0, 0, 0, SwpNoActivateZOrder);
+            showWindow(handle, SwMinimize);
+        }
+        else
+        {
+            showWindow(handle, SwShowMinNoActive);
+        }
+        setWindowPos(handle, HwndBottom, 0, 0, 0, 0, SwpNoActivateZOrder);
+    }
+
+    [DllImport("user32.dll")] static extern bool ShowWindow(nint hWnd, int cmd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(nint hWnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
 }
