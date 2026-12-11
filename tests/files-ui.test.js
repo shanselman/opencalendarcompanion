@@ -455,3 +455,14 @@ test("Check for updates in the three-dot menu works with a host and is disabled 
   demo.get("check-updates").click();
   assert.equal(demo.messages.length, 0);
 });
+
+test("host keepOpenChanged updates the menu label without echoing back, and next click turns it off", () => {
+  const ui = app();
+  const initialCount = ui.messages.length;
+  ui.emit({ type: "keepOpenChanged", on: true });
+  assert.equal(ui.get("keep-open").textContent, "Stop keeping open");
+  assert.equal(ui.messages.length, initialCount);
+  ui.get("keep-open").click();
+  assert.equal(ui.get("keep-open").textContent, "Keep open");
+  assert.deepEqual({ ...ui.messages.at(-1) }, { type: "keepOpen", on: false });
+});

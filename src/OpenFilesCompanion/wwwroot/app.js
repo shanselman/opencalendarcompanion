@@ -131,6 +131,8 @@ host?.addEventListener("message", ({ data: m }) => {
     invalidate(); search();
   } else if (m.type === "shown") {
     if (!$("search-view").hidden) $("query").focus();
+  } else if (m.type === "keepOpenChanged") {
+    setKeepOpen(m.on, false);
   } else if (m.type === "settings") showSettings(true);
 });
 function dispatch(action) { state = Model.reduce(state, action); render(); }
@@ -377,10 +379,12 @@ function dismissOutside(e) {
 }
 document.addEventListener("click", dismissOutside);
 document.addEventListener("focusin", dismissOutside);
-$("keep-open").addEventListener("click", () => {
-  keepOpen = !keepOpen; send({ type: "keepOpen", on: keepOpen });
+function setKeepOpen(on, notifyHost = true) {
+  keepOpen = !!on;
   $("keep-open").textContent = keepOpen ? "Stop keeping open" : "Keep open";
-});
+  if (notifyHost) send({ type: "keepOpen", on: keepOpen });
+}
+$("keep-open").addEventListener("click", () => setKeepOpen(!keepOpen));
 $("dock-left").addEventListener("click", () => send({ type: "dock", side: "left", autoHide: false }));
 $("dock-right").addEventListener("click", () => send({ type: "dock", side: "right", autoHide: false }));
 $("dock-auto").addEventListener("click", () => send({ type: "dock", side: "left", autoHide: true }));
