@@ -460,7 +460,7 @@ public sealed class FilesSource : IDisposable
             throw new InvalidOperationException("This result has expired. Search again before opening or copying it.");
         if (action == "copy")
         {
-            Clipboard.SetText(file.WebUrl);
+            CompanionClipboard.SetText(file.WebUrl);
             return "Online location copied. No sharing permissions changed.";
         }
         if (action is not ("desktop" or "web"))

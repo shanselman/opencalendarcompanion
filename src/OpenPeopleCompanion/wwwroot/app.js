@@ -34,6 +34,8 @@ if (host) {
       onShown();
     } else if (m.type === "keepOpenChanged") {
       setKeepOpen(m.on, false);
+    } else if (m.type === "backdrop") {
+      document.documentElement.dataset.mica = m.mica ? "true" : "false";
     }
   });
 }

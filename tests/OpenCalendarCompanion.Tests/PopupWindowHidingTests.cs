@@ -1,6 +1,4 @@
-using System.Drawing;
 using System.Runtime.InteropServices;
-using System.Windows.Forms;
 using Companion;
 using Xunit;
 
@@ -8,7 +6,10 @@ namespace OpenCalendarCompanion.Tests;
 
 public class PopupWindowHidingTests
 {
-    const int GwlExStyle = -20, WsExTopMost = 0x00000008;
+    const int GwlStyle = -16, GwlExStyle = -20;
+    const uint WsPopup = 0x80000000, WsMinimizeBox = 0x00020000, WsMaximizeBox = 0x00010000, WsSysMenu = 0x00080000;
+    const uint WsExTopMost = 0x00000008, WsExToolWindow = 0x00000080;
+    const int SwShowNoActivate = 4;
 
     [Fact]
     public void ActiveDismissDropsTopMostMinimizesAndMovesToBottomWithoutActivating()
@@ -66,55 +67,95 @@ public class PopupWindowHidingTests
     [InlineData(true)]
     public void MinimizedTopMostPopupDropsTopMostAndMovesBehindNormalWindows(bool isForeground)
     {
-        using var previous = CreateHiddenWindow("Previous", topMost: false);
-        using var secondPrevious = CreateHiddenWindow("SecondPrevious", topMost: false);
-        using var popup = CreateHiddenWindow("Popup", topMost: true);
-        secondPrevious.Show();
-        previous.Show();
-        popup.Show();
-        Application.DoEvents();
+        var previous = CreateOffscreenWindow("Previous", topMost: false);
+        var secondPrevious = CreateOffscreenWindow("SecondPrevious", topMost: false);
+        var popup = CreateOffscreenWindow("Popup", topMost: true);
+        try
+        {
+            ShowWindow(secondPrevious, SwShowNoActivate);
+            ShowWindow(previous, SwShowNoActivate);
+            ShowWindow(popup, SwShowNoActivate);
+            PumpMessages();
 
-        Assert.True(IsTopMost(popup.Handle));
-        Assert.True(ZOrderIndex(popup.Handle) < ZOrderIndex(previous.Handle));
+            Assert.True(IsTopMost(popup));
+            Assert.True(ZOrderIndex(popup) < ZOrderIndex(previous));
 
-        PopupWindowHiding.Minimize(popup.Handle, isForeground);
-        Application.DoEvents();
+            PopupWindowHiding.Minimize(popup, isForeground);
+            PumpMessages();
 
-        Assert.Equal(FormWindowState.Minimized, popup.WindowState);
-        Assert.False(IsTopMost(popup.Handle));
-        var previousRank = ZOrderIndex(previous.Handle);
-        var secondPreviousRank = ZOrderIndex(secondPrevious.Handle);
-        var popupRank = ZOrderIndex(popup.Handle);
-        Assert.True(previousRank >= 0);
-        Assert.True(secondPreviousRank >= 0);
-        Assert.True(popupRank > previousRank);
-        Assert.True(popupRank > secondPreviousRank);
+            Assert.True(IsIconic(popup));
+            Assert.False(IsTopMost(popup));
+            var previousRank = ZOrderIndex(previous);
+            var secondPreviousRank = ZOrderIndex(secondPrevious);
+            var popupRank = ZOrderIndex(popup);
+            Assert.True(previousRank >= 0);
+            Assert.True(secondPreviousRank >= 0);
+            Assert.True(popupRank > previousRank);
+            Assert.True(popupRank > secondPreviousRank);
+        }
+        finally
+        {
+            DestroyWindow(popup);
+            DestroyWindow(previous);
+            DestroyWindow(secondPrevious);
+        }
     }
 
     [Fact]
-    public void PopupFormDisablesMaximizeBox()
+    public void PopupWindowStyleDisablesMaximizeBoxAndKeepsMinimizeAndSysMenu()
     {
-        const int GwlStyle = -16, WsMaximizeBox = 0x00010000;
-        var info = new AppInfo("TestCompanion", "Test Companion", "Open test", "https://outlook.office.com/", Keys.C, typeof(PopupForm).Assembly);
-        using var form = new PopupForm(info);
-
-        Assert.False(form.MaximizeBox);
-        Assert.Equal(0, GetWindowLong(form.Handle, GwlStyle) & WsMaximizeBox);
+        var hwnd = CreateWindowExW(WsExToolWindow, "STATIC", "PopupStyleTest", WsPopup | WsMaximizeBox,
+            -20000, -20000, 100, 100, 0, 0, 0, 0);
+        try
+        {
+            PopupWindow.ApplyBorderlessPopupStyle(hwnd);
+            var style = (uint)GetWindowLong(hwnd, GwlStyle);
+            Assert.Equal(0u, style & WsMaximizeBox);
+            Assert.NotEqual(0u, style & WsMinimizeBox);
+            Assert.NotEqual(0u, style & WsSysMenu);
+        }
+        finally { DestroyWindow(hwnd); }
     }
 
-    static Form CreateHiddenWindow(string title, bool topMost) => new()
+    [Theory]
+    [InlineData(false, "system", true, true, true)]
+    [InlineData(false, "light", true, true, true)]
+    [InlineData(false, "dark", true, true, true)]
+    [InlineData(false, "pride", true, true, true)]
+    [InlineData(false, "christmas", true, true, false)]
+    [InlineData(true, "system", true, true, false)]
+    [InlineData(false, "system", false, true, false)]
+    [InlineData(false, "system", true, false, false)]
+    public void MicaBackdropFallsBackForDockedChristmasUnsupportedOrDisabledTransparency(
+        bool docked, string theme, bool micaSupported, bool transparencyEnabled, bool expected)
     {
-        Text = title,
-        FormBorderStyle = FormBorderStyle.None,
-        StartPosition = FormStartPosition.Manual,
-        Location = new Point(-20000, -20000),
-        Size = new Size(100, 100),
-        Opacity = 0,
-        ShowInTaskbar = false,
-        TopMost = topMost,
-    };
+        Assert.Equal(expected, PopupWindow.ShouldUseMica(docked, theme, micaSupported, transparencyEnabled));
+    }
 
-    static bool IsTopMost(nint handle) => (GetWindowLong(handle, GwlExStyle) & WsExTopMost) != 0;
+    [Fact]
+    public void FileIconsProducesValidPngDataUriWithoutGdiPlus()
+    {
+        var uri = OpenFilesCompanion.FileIcons.Get("txt");
+        Assert.StartsWith("data:image/png;base64,", uri);
+        var bytes = Convert.FromBase64String(uri["data:image/png;base64,".Length..]);
+        Assert.True(bytes.Length > 32);
+        Assert.Equal([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], bytes[..8]);
+    }
+
+    static nint CreateOffscreenWindow(string title, bool topMost) =>
+        CreateWindowExW(WsExToolWindow | (topMost ? WsExTopMost : 0), "STATIC", title, WsPopup | WsMinimizeBox | WsSysMenu,
+            -20000, -20000, 100, 100, 0, 0, 0, 0);
+
+    static bool IsTopMost(nint handle) => ((uint)GetWindowLong(handle, GwlExStyle) & WsExTopMost) != 0;
+
+    static void PumpMessages()
+    {
+        while (PeekMessageW(out var msg, 0, 0, 0, 1))
+        {
+            TranslateMessage(ref msg);
+            DispatchMessageW(ref msg);
+        }
+    }
 
     static int ZOrderIndex(nint target)
     {
@@ -129,7 +170,17 @@ public class PopupWindowHidingTests
         return found;
     }
 
+    [StructLayout(LayoutKind.Sequential)] struct MSG { public nint hwnd; public uint message; public nint wParam, lParam; public uint time; public int ptX, ptY; }
     delegate bool EnumWindowsProc(nint hWnd, nint lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern nint CreateWindowExW(uint exStyle, string className, string windowName, uint style,
+        int x, int y, int width, int height, nint parent, nint menu, nint instance, nint param);
+    [DllImport("user32.dll")] static extern bool DestroyWindow(nint hWnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(nint hWnd, int cmd);
+    [DllImport("user32.dll")] static extern bool IsIconic(nint hWnd);
     [DllImport("user32.dll")] static extern int GetWindowLong(nint hWnd, int nIndex);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+    [DllImport("user32.dll")] static extern bool PeekMessageW(out MSG msg, nint hWnd, uint min, uint max, uint remove);
+    [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG msg);
+    [DllImport("user32.dll")] static extern nint DispatchMessageW(ref MSG msg);
 }

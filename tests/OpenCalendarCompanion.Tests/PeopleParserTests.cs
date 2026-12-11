@@ -334,7 +334,7 @@ public class PeopleParserTests
     [Fact]
     public void MailtoLinkKeepsAddressSeparatorUnescaped()
     {
-        Assert.Equal("mailto:ada@example.com?subject=Hello%20there", Companion.PopupForm.MailtoUrl("ada@example.com", "Hello there"));
+        Assert.Equal("mailto:ada@example.com?subject=Hello%20there", Companion.PopupWindow.MailtoUrl("ada@example.com", "Hello there"));
     }
 
     sealed class CapturingHandler : HttpMessageHandler

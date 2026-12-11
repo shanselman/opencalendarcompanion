@@ -43,7 +43,7 @@ public class UpdaterTests
     [InlineData(Architecture.X64, "OpenCompanion-v0.2.0-win-x64.exe", false)]
     public void SelectsOnlyCombinedZipForProcessArchitecture(Architecture architecture, string asset, bool expected)
     {
-        var app = new AppInfo("OpenPeopleCompanion", "People", "Open people", "", System.Windows.Forms.Keys.P, typeof(Updater).Assembly);
+        var app = new AppInfo("OpenPeopleCompanion", "People", "Open people", "", Windows.System.VirtualKey.P, typeof(Updater).Assembly);
         var manager = Updater.CreateManager(app, architecture);
 
         Assert.Equal(expected, manager.AssetRegex!.IsMatch(asset));

@@ -133,6 +133,8 @@ host?.addEventListener("message", ({ data: m }) => {
     if (!$("search-view").hidden) $("query").focus();
   } else if (m.type === "keepOpenChanged") {
     setKeepOpen(m.on, false);
+  } else if (m.type === "backdrop") {
+    document.documentElement.dataset.mica = m.mica ? "true" : "false";
   } else if (m.type === "settings") showSettings(true);
 });
 function dispatch(action) { state = Model.reduce(state, action); render(); }

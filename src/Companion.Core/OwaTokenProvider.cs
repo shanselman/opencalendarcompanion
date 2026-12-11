@@ -1,7 +1,13 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.WinForms;
+using Windows.Graphics;
+using WinRT.Interop;
 
 namespace Companion;
 
@@ -28,43 +34,52 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
     // If OWA signed in but never called a service we're waiting for, stop waiting for it.
     static readonly TimeSpan UnavailableDelay = TimeSpan.FromSeconds(45);
     static readonly TimeSpan InitialSuspendDelay = TimeSpan.FromSeconds(2);
+    const int GWL_EXSTYLE = -20;
+    const int WS_EX_TOOLWINDOW = 0x00000080;
 
     readonly CoreWebView2Environment env;
     readonly string owaUrl;
-    readonly Form form;
-    readonly WebView2 view;
-    readonly System.Windows.Forms.Timer idleSuspendTimer;
+    readonly Window window;
+    readonly nint hwnd;
+    readonly WindowSubclass subclass;
+    readonly DispatcherQueue dispatcher;
+    readonly DispatcherQueueTimer idleSuspendTimer;
     readonly WebViewSuspension suspension;
     readonly OwaUnloadSuspension unload;
     readonly Dictionary<string, (string Token, DateTimeOffset Expires)> tokens = [];
     readonly Dictionary<string, TaskCompletionSource<string>> pending = [];
-    bool capturedSinceNavigate, signInVisible;
-    System.Windows.Forms.Timer? promptTimer, giveUpTimer;
+    CoreWebView2Controller? controller;
+    CoreWebView2? webView;
+    bool capturedSinceNavigate, signInVisible, disposed;
+    DispatcherQueueTimer? promptTimer, giveUpTimer;
 
     public OwaTokenProvider(CoreWebView2Environment env, AppInfo app)
     {
         this.env = env;
         owaUrl = app.OwaUrl;
-        form = new HiddenForm
+        dispatcher = DispatcherQueue.GetForCurrentThread();
+        window = new Window
         {
-            Text = $"Sign in to Microsoft 365 - {app.Name}",
-            ShowInTaskbar = false,
-            StartPosition = FormStartPosition.Manual,
-            Location = new Point(-20000, -20000),
-            Size = new Size(900, 760),
-            Opacity = 0,
-            Icon = AppIcon.Get(),
+            Title = $"Sign in to Microsoft 365 - {app.Name}",
         };
-        view = new WebView2 { Dock = DockStyle.Fill };
-        form.Controls.Add(view);
-        idleSuspendTimer = new System.Windows.Forms.Timer { Interval = (int)InitialSuspendDelay.TotalMilliseconds };
+        hwnd = WindowNative.GetWindowHandle(window);
+        window.AppWindow.SetIcon(AppIcon.GetIconId());
+        window.AppWindow.IsShownInSwitchers = false;
+        // WS_EX_TOOLWINDOW: keep out of Alt+Tab even during brief offscreen init.
+        Win32.SetWindowLongPtr(hwnd, GWL_EXSTYLE, Win32.GetWindowLongPtr(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW);
+        window.AppWindow.MoveAndResize(new RectInt32(-20000, -20000, 900, 760));
+        subclass = new WindowSubclass(hwnd, 2, OnWndProc);
+
+        idleSuspendTimer = dispatcher.CreateTimer();
+        idleSuspendTimer.Interval = InitialSuspendDelay;
+        idleSuspendTimer.IsRepeating = false;
         suspension = new WebViewSuspension(
-            visible => { if (!view.IsDisposed) view.Visible = visible; },
-            () => !view.IsDisposed && view.CoreWebView2 is { IsSuspended: true },
-            async () => !view.IsDisposed && view.CoreWebView2 is { } cw && await cw.TrySuspendAsync(),
-            () => { if (!view.IsDisposed && view.CoreWebView2 is { IsSuspended: true } cw) cw.Resume(); },
+            visible => { if (!disposed && controller != null) controller.IsVisible = visible; },
+            () => !disposed && webView is { IsSuspended: true },
+            async () => !disposed && webView is { } cw && await cw.TrySuspendAsync(),
+            () => { if (!disposed && webView is { IsSuspended: true } cw) cw.Resume(); },
             _ => { },
-            () => { if (!form.IsDisposed) { idleSuspendTimer.Stop(); idleSuspendTimer.Start(); } },
+            () => { if (!disposed) { idleSuspendTimer.Stop(); idleSuspendTimer.Start(); } },
             () => idleSuspendTimer.Stop());
         idleSuspendTimer.Tick += async (_, _) =>
         {
@@ -73,11 +88,11 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
         };
         unload = new OwaUnloadSuspension(
             suspension,
-            action => { if (!form.IsDisposed && form.IsHandleCreated) form.BeginInvoke(action); },
-            () => { if (!view.IsDisposed) view.CoreWebView2?.Navigate("about:blank"); });
-        form.FormClosing += (_, e) =>
+            action => { if (!disposed) dispatcher.TryEnqueue(() => { if (!disposed) action(); }); },
+            () => { if (!disposed) webView?.Navigate("about:blank"); });
+        window.AppWindow.Closing += (_, e) =>
         {
-            if (e.CloseReason != CloseReason.UserClosing) return;
+            if (disposed) return;
             e.Cancel = true;
             // The user gave up on signing in: fail the waits so the UI can offer "Try again".
             FailPending("Sign-in was cancelled.");
@@ -87,26 +102,46 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
 
     public async Task InitAsync()
     {
-        form.Show();
-        await view.EnsureCoreWebView2Async(env);
+        Cloak(true);
+        window.AppWindow.Show(false);
+        var winRef = CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)hwnd);
+        controller = await env.CreateCoreWebView2ControllerAsync(winRef);
+        controller.IsVisible = true;
+        webView = controller.CoreWebView2;
+        UpdateBounds();
         // Hide once WebView2 has its native host handle so no WS_VISIBLE window lingers offscreen.
         if (!signInVisible)
         {
-            form.Opacity = 1;
-            HideForm();
+            HideWindow();
+            Cloak(false);
         }
-        var cw = view.CoreWebView2;
         foreach (var filter in new[] { "*/owa/service.svc*", "*/api/v2.0/*", "*/search/api/*", "https://graph.microsoft.com/*", "https://presence.teams.microsoft.com/*" })
-            cw.AddWebResourceRequestedFilter(filter, CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
-        cw.WebResourceRequested += OnRequest;
-        cw.NewWindowRequested += (_, e) => e.Handled = true;
-        cw.NavigationCompleted += async (_, _) =>
+            webView.AddWebResourceRequestedFilter(filter, CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
+        webView.WebResourceRequested += OnRequest;
+        webView.NewWindowRequested += (_, e) => e.Handled = true;
+        webView.NavigationCompleted += async (_, _) =>
         {
-            if (form.IsDisposed || view.IsDisposed) return;
-            await unload.OnNavigationCompletedAsync(view.CoreWebView2?.Source, pending.Count > 0);
+            if (disposed) return;
+            await unload.OnNavigationCompletedAsync(webView?.Source, pending.Count > 0);
         };
         suspension.MarkReady();
         if (pending.Count == 0) suspension.MarkHidden();
+    }
+
+    nint OnWndProc(nint hWnd, uint msg, nint wParam, nint lParam, ref bool handled)
+    {
+        if (msg is 0x0005 /* WM_SIZE */ or 0x0003 /* WM_MOVE */)
+        {
+            UpdateBounds();
+            controller?.NotifyParentWindowPositionChanged();
+        }
+        return 0;
+    }
+
+    void UpdateBounds()
+    {
+        if (disposed || controller == null || !GetClientRect(hwnd, out var cr)) return;
+        controller.Bounds = new Windows.Foundation.Rect(0, 0, Math.Max(0, cr.R - cr.L), Math.Max(0, cr.B - cr.T));
     }
 
     public string Host { get; private set; } = "https://outlook.office.com";
@@ -128,13 +163,17 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
     {
         capturedSinceNavigate = false;
         unload.CancelAndResume();
-        view.CoreWebView2.Navigate(owaUrl);
-        promptTimer?.Dispose();
-        promptTimer = new System.Windows.Forms.Timer { Interval = (int)SignInPromptDelay.TotalMilliseconds };
+        webView?.Navigate(owaUrl);
+        promptTimer?.Stop();
+        promptTimer = dispatcher.CreateTimer();
+        promptTimer.Interval = SignInPromptDelay;
+        promptTimer.IsRepeating = false;
         promptTimer.Tick += (_, _) => { promptTimer!.Stop(); if (pending.Count > 0 && !capturedSinceNavigate) ShowForSignIn(); };
         promptTimer.Start();
-        giveUpTimer?.Dispose();
-        giveUpTimer = new System.Windows.Forms.Timer { Interval = (int)UnavailableDelay.TotalMilliseconds };
+        giveUpTimer?.Stop();
+        giveUpTimer = dispatcher.CreateTimer();
+        giveUpTimer.Interval = UnavailableDelay;
+        giveUpTimer.IsRepeating = false;
         giveUpTimer.Tick += (_, _) =>
         {
             giveUpTimer!.Stop();
@@ -147,19 +186,26 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
     {
         signInVisible = true;
         unload.CancelAndResume();
-        var wa = Screen.PrimaryScreen!.WorkingArea;
-        form.Opacity = 1;
-        form.Location = new Point(wa.Left + (wa.Width - form.Width) / 2, wa.Top + (wa.Height - form.Height) / 2);
-        form.FormBorderStyle = FormBorderStyle.Sizable;
-        form.Show();
-        form.Activate();
+        var wa = DisplayMonitor.Primary().WorkingArea;
+        Cloak(false);
+        window.AppWindow.MoveAndResize(new RectInt32(wa.Left + (wa.Width - 900) / 2, wa.Top + (wa.Height - 760) / 2, 900, 760));
+        window.AppWindow.Show(true);
+        UpdateBounds();
+        window.Activate();
+        controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
         if (pending.Count == 0) GetTokenAsync();
     }
 
-    void HideForm()
+    void HideWindow()
     {
         signInVisible = false;
-        form.Hide();
+        window.AppWindow.Hide();
+    }
+
+    void Cloak(bool on)
+    {
+        var v = on ? 1 : 0;
+        DwmSetWindowAttribute(hwnd, 13, ref v, sizeof(int));
     }
 
     // Free OWA's memory and suspend the hidden renderer once about:blank loads; we'll wake it again near token expiry.
@@ -167,7 +213,7 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
     {
         promptTimer?.Stop();
         giveUpTimer?.Stop();
-        HideForm();
+        HideWindow();
         unload.BeginUnload();
     }
 
@@ -183,13 +229,16 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
     public async Task SwitchAccountAsync()
     {
         unload.CancelAndResume();
-        view.CoreWebView2.CookieManager.DeleteAllCookies();
-        await view.CoreWebView2.Profile.ClearBrowsingDataAsync();
+        if (webView != null)
+        {
+            webView.CookieManager.DeleteAllCookies();
+            await webView.Profile.ClearBrowsingDataAsync();
+        }
         tokens.Clear();
         ShowForSignIn();
     }
 
-    void OnRequest(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+    void OnRequest(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
         var headers = e.Request.Headers;
         if (!headers.Contains("Authorization")) return;
@@ -230,14 +279,22 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
         catch { return null; }
     }
 
-    public void Dispose() { suspension.Dispose(); idleSuspendTimer.Dispose(); promptTimer?.Dispose(); giveUpTimer?.Dispose(); form.Dispose(); }
-
-    internal sealed class HiddenForm : Form
+    public void Dispose()
     {
-        protected override bool ShowWithoutActivation => true;
-        protected override CreateParams CreateParams
-        {
-            get { var cp = base.CreateParams; cp.ExStyle |= 0x80; return cp; } // WS_EX_TOOLWINDOW: keep out of Alt+Tab
-        }
+        if (disposed) return;
+        disposed = true;
+        suspension.Dispose();
+        idleSuspendTimer.Stop();
+        promptTimer?.Stop();
+        giveUpTimer?.Stop();
+        subclass.Dispose();
+        controller?.Close();
+        controller = null;
+        webView = null;
+        try { window.Close(); } catch { }
     }
+
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+    [DllImport("user32.dll")] static extern bool GetClientRect(nint hWnd, out RECT lpRect);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int value, int size);
 }

@@ -129,9 +129,9 @@ static class Updater
             var tag = manager.LatestRelease?.TagName ?? "a new version";
             var notes = manager.GetChangelog(true) ?? "";
             if (notes.Length > 800) notes = notes[..800] + "…";
-            var answer = Prompt($"{app.Name} {tag} is available.\n\n{notes}\n\nUpdate and restart now?",
-                "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-            if (answer != DialogResult.Yes) return;
+            var answer = NativeDialog.Show($"{app.Name} {tag} is available.\n\n{notes}\n\nUpdate and restart now?",
+                "Update available", yesNo: true, info: true);
+            if (!answer) return;
             installing = true;
             var download = await manager.DownloadUpdateAsync();
             if (download == null) throw new IOException("The update could not be downloaded.");
@@ -151,20 +151,5 @@ static class Updater
         finally { gate.Exit(); }
     }
 
-    // An ownerless MessageBox can open on another monitor, behind the TopMost popup, with no taskbar
-    // button. Own it with an invisible TopMost window on the monitor under the mouse.
-    static DialogResult Prompt(string text, string caption,
-        MessageBoxButtons buttons = MessageBoxButtons.OK, MessageBoxIcon icon = MessageBoxIcon.None)
-    {
-        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-        using var owner = new Form
-        {
-            FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, TopMost = true, Opacity = 0,
-            StartPosition = FormStartPosition.Manual, Size = new Size(1, 1),
-            Location = new Point(area.Left + area.Width / 2, area.Top + area.Height / 2),
-        };
-        owner.Show();
-        owner.Activate();
-        return MessageBox.Show(owner, text, caption, buttons, icon);
-    }
+    static void Prompt(string text, string caption) => NativeDialog.Show(text, caption);
 }

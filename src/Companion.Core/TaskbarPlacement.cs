@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Drawing;
 using System.Runtime.InteropServices;
 
 namespace Companion;
@@ -18,7 +19,7 @@ static class TaskbarPlacement
         var uia = (IUIAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e"))!)!;
         var isButton = uia.CreatePropertyCondition(30003 /* ControlType */, 50000 /* Button */);
         // With taskbars on several monitors the button can be on each; prefer the one where the user is.
-        foreach (var bar in Taskbars().OrderByDescending(h => Screen.FromHandle(h).Bounds.Contains(preferred)))
+        foreach (var bar in Taskbars().OrderByDescending(h => DisplayMonitor.FromHandle(h).Bounds.Contains(preferred)))
         {
             if (uia.ElementFromHandle(bar)?.FindAll(4 /* TreeScope_Descendants */, isButton) is not { } buttons) continue;
             IUIAutomationElement? button = null;
@@ -49,7 +50,7 @@ static class TaskbarPlacement
     {
         foreach (var bar in Taskbars())
         {
-            if (Screen.FromHandle(bar).Bounds != monitor) continue;
+            if (DisplayMonitor.FromHandle(bar).Bounds != monitor) continue;
             if (!GetWindowRect(bar, out var rect))
             {
                 Trace.TraceWarning($"Couldn't get taskbar bounds (Win32 error {Marshal.GetLastWin32Error()}).");

@@ -1,4 +1,10 @@
+using System.Drawing;
 using System.Runtime.InteropServices;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.XamlTypeInfo;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 
@@ -7,7 +13,7 @@ namespace Companion;
 public static class CompanionApp
 {
     // configure wires the app's own web messages onto the popup before it loads.
-    public static void Run(AppInfo app, Action<PopupForm, OwaTokenProvider> configure)
+    public static void Run(AppInfo app, Action<PopupWindow, OwaTokenProvider> configure)
     {
         using var mutex = new Mutex(true, $@"Local\{app.Id}", out var first);
         using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\{app.Id}.Show");
@@ -15,13 +21,19 @@ public static class CompanionApp
         using var exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ExitSignalName(app.Id));
         // Set before creating windows so taskbar pins group by stable AppUserModelID across folder updates.
         _ = SetCurrentProcessExplicitAppUserModelID(app.AppUserModelId);
-        Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Win32.EnablePerMonitorV2Dpi();
+        Win32.EnableDarkModeMenus();
         // Capture after PerMonitorV2 so launchPoint is in physical screen coordinates.
-        var launchPoint = Cursor.Position;
+        var launchPoint = Win32.CursorPosition();
         var background = Environment.GetCommandLineArgs().Contains("--background");
-        Application.Run(new TrayContext(app, configure, showSignal, exitSignal, background ? null : launchPoint));
+
+        WinRT.ComWrappersSupport.InitializeComWrappers();
+        Application.Start(p =>
+        {
+            var queue = DispatcherQueue.GetForCurrentThread();
+            SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
+            _ = new CompanionXamlApp(app, configure, showSignal, exitSignal, background ? null : launchPoint);
+        });
     }
 
     // Lets the updater close a sibling app so its exe isn't locked while files are replaced.
@@ -31,115 +43,138 @@ public static class CompanionApp
     static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 }
 
-sealed class TrayContext : ApplicationContext
+sealed class CompanionXamlApp : Application, IXamlMetadataProvider
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
+    readonly XamlControlsXamlMetaDataProvider metadataProvider = new();
     readonly AppInfo app;
-    readonly Action<PopupForm, OwaTokenProvider> configure;
-    readonly NotifyIcon tray;
-    OwaTokenProvider? tokens;
-    PopupForm? popup;
+    readonly Action<PopupWindow, OwaTokenProvider> configure;
+    readonly EventWaitHandle showSignal;
+    readonly EventWaitHandle exitSignal;
+    readonly Point? showAt;
 
-    public TrayContext(AppInfo app, Action<PopupForm, OwaTokenProvider> configure, EventWaitHandle showSignal, EventWaitHandle exitSignal, Point? showAt)
+    DispatcherQueue? dispatcher;
+    TrayIcon? tray;
+    RegisteredWaitHandle? showWait, exitWait;
+    OwaTokenProvider? tokens;
+    PopupWindow? popup;
+    bool exiting;
+
+    public CompanionXamlApp(AppInfo app, Action<PopupWindow, OwaTokenProvider> configure,
+        EventWaitHandle showSignal, EventWaitHandle exitSignal, Point? showAt)
     {
         this.app = app;
         this.configure = configure;
-        if (IsStartupEnabled()) SetStartup(true); // keep the Run entry pointing at this exe with --background
-        var startup = new ToolStripMenuItem("Start with Windows") { Checked = IsStartupEnabled(), CheckOnClick = true };
-        startup.CheckedChanged += (_, _) => SetStartup(startup.Checked);
-        var menu = new ContextMenuStrip();
-        var open = menu.Items.Add(app.OpenLabel, null, (_, _) => popup?.ShowPopupFromTray());
-        menu.Opening += (_, _) => open.Text = $"{app.OpenLabel}\t{popup?.ShortcutLabel ?? "Starting..."}";
-        menu.Items.Add("Keyboard shortcut...", null, (_, _) => popup?.ConfigureShortcut());
-        menu.Items.Add("Refresh", null, (_, _) => popup?.RequestRefresh());
-        menu.Items.Add(DockMenu());
-        menu.Items.Add(ThemeMenu());
-        var settings = menu.Items.Add("Settings...", null, (_, _) => popup?.RequestSettings());
-        settings.Visible = false;
-        menu.Opening += (_, _) => settings.Visible = popup?.SettingsRequested != null;
-        menu.Items.Add("Sign in...", null, (_, _) => { tokens?.ShowForSignIn(); popup?.RequestRefresh(); });
-        menu.Items.Add(startup);
-        menu.Items.Add("Switch account...", null, async (_, _) =>
-        {
-            try
-            {
-                popup?.AccountChanging?.Invoke();
-                if (tokens != null) await tokens.SwitchAccountAsync();
-                popup?.RequestRefresh();
-            }
-            catch (Exception ex) { MessageBox.Show(ex.Message, app.Name); }
-        });
-        menu.Items.Add("Check for updates...", null, async (_, _) => await Updater.CheckAsync(app, interactive: true));
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit", null, (_, _) => ExitThread());
+        this.showSignal = showSignal;
+        this.exitSignal = exitSignal;
+        this.showAt = showAt;
+    }
 
-        tray = new NotifyIcon { Icon = AppIcon.Get(), Text = app.Name, ContextMenuStrip = menu, Visible = true };
-        tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) popup?.Toggle(); };
-        var sync = SynchronizationContext.Current!;
-        ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => sync.Post(_ => popup?.ShowPopupFromLauncher(), null), null, -1, false);
-        ThreadPool.RegisterWaitForSingleObject(exitSignal, (_, _) => sync.Post(_ => ExitThread(), null), null, -1, true);
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        Resources.MergedDictionaries.Add(new XamlControlsResources());
+        dispatcher = DispatcherQueue.GetForCurrentThread();
+        if (IsStartupEnabled()) SetStartup(true); // keep the Run entry pointing at this exe with --background
+
+        tray = new TrayIcon(app.Name, AppIcon.GetHandle(small: true), () => popup?.Toggle(), BuildTrayMenu);
+        showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => dispatcher.TryEnqueue(() => popup?.ShowPopupFromLauncher()), null, -1, false);
+        exitWait = ThreadPool.RegisterWaitForSingleObject(exitSignal, (_, _) => dispatcher.TryEnqueue(ExitApp), null, -1, true);
+
         _ = StartAsync(showAt);
         _ = Updater.CheckAsync(app, interactive: false);
     }
 
-    async Task StartAsync(Point? showAt)
+    IReadOnlyList<TrayMenuItem> BuildTrayMenu()
+    {
+        var items = new List<TrayMenuItem>
+        {
+            new($"{app.OpenLabel}\t{popup?.ShortcutLabel ?? "Starting..."}", () => popup?.ShowPopupFromTray()),
+            new("Keyboard shortcut...", () => popup?.ConfigureShortcut()),
+            new("Refresh", () => popup?.RequestRefresh()),
+            new("Dock as sidebar", SubMenu: BuildDockMenu()),
+            new("Theme", SubMenu: BuildThemeMenu()),
+        };
+        if (popup?.SettingsRequested != null)
+            items.Add(new("Settings...", () => popup?.RequestSettings()));
+        items.Add(new("Sign in...", () => { tokens?.ShowForSignIn(); popup?.RequestRefresh(); }));
+        items.Add(new("Start with Windows", () => SetStartup(!IsStartupEnabled()), Checked: IsStartupEnabled()));
+        items.Add(new("Switch account...", () => _ = SwitchAccountAsync()));
+        items.Add(new("Check for updates...", () => _ = Updater.CheckAsync(app, interactive: true)));
+        items.Add(new("", Separator: true));
+        items.Add(new("Exit", ExitApp));
+        return items;
+    }
+
+    IReadOnlyList<TrayMenuItem> BuildDockMenu()
+    {
+        var items = new List<TrayMenuItem>
+        {
+            new("Left", () => popup?.SetDock("left", popup.DockAutoHide), Checked: popup?.DockSide == "left", Radio: true),
+            new("Right", () => popup?.SetDock("right", popup.DockAutoHide), Checked: popup?.DockSide == "right", Radio: true),
+        };
+        if (app.CanDockTop)
+        {
+            items.Add(new("Top", () => popup?.SetDock("top", popup.DockAutoHide), Checked: popup?.DockSide == "top", Radio: true));
+            items.Add(new("Compact top bar", () => popup?.SetDockCompact(!popup.DockCompact), Checked: popup?.DockCompact == true));
+        }
+        items.Add(new("Auto-hide", () => popup?.SetDock(popup.DockSide == "" ? "right" : popup.DockSide, !popup.DockAutoHide), Checked: popup?.DockAutoHide == true));
+        items.Add(new("Undock", () => popup?.SetDock("", popup.DockAutoHide)));
+        return items;
+    }
+
+    IReadOnlyList<TrayMenuItem> BuildThemeMenu()
+    {
+        var themes = new List<(string Text, string Value)>
+        {
+            ("System", "system"),
+            ("Light", "light"),
+            ("Dark", "dark"),
+        };
+        if (app.SeasonalThemes)
+        {
+            themes.Add(("Christmas", "christmas"));
+            themes.Add(("Pride", "pride"));
+        }
+        return themes.Select(t => new TrayMenuItem(t.Text, () => popup?.SetTheme(t.Value), Checked: popup?.Theme == t.Value, Radio: true)).ToList();
+    }
+
+    async Task SwitchAccountAsync()
     {
         try
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, app.DataFolder,
-                new CoreWebView2EnvironmentOptions { AllowSingleSignOnUsingOSPrimaryAccount = true });
+            popup?.AccountChanging?.Invoke();
+            if (tokens != null) await tokens.SwitchAccountAsync();
+            popup?.RequestRefresh();
+        }
+        catch (Exception ex) { NativeDialog.Show(ex.Message, app.Name); }
+    }
+
+    async Task StartAsync(Point? launchAt)
+    {
+        try
+        {
+            var opts = new CoreWebView2EnvironmentOptions { AllowSingleSignOnUsingOSPrimaryAccount = true };
+            var env = await CoreWebView2Environment.CreateWithOptionsAsync("", app.DataFolder, opts);
             tokens = new OwaTokenProvider(env, app);
             await tokens.InitAsync();
-            popup = new PopupForm(app);
+            popup = new PopupWindow(app);
             configure(popup, tokens);
-            popup.FormClosed += (_, _) => ExitThread(); // "Close window" from the taskbar quits the app
-            popup.FindTaskbarButton(showAt ?? Cursor.Position);
+            popup.Closed += (_, _) => ExitApp(); // "Close window" from the taskbar quits the app
+            popup.FindTaskbarButton(launchAt ?? Win32.CursorPosition());
             await popup.InitAsync(env);
-            if (showAt != null) await popup.ShowInitialPopupAsync(showAt.Value);
+            if (launchAt != null) await popup.ShowInitialPopupAsync(launchAt.Value);
         }
-        catch (WebView2RuntimeNotFoundException)
+        catch (Exception ex) when (ex is FileNotFoundException || (ex is COMException com && com.HResult == unchecked((int)0x80070002)))
         {
-            MessageBox.Show($"{app.Name} needs the Microsoft Edge WebView2 Runtime.\n\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703", app.Name);
-            ExitThread();
+            NativeDialog.Show($"{app.Name} needs the Microsoft Edge WebView2 Runtime.\n\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703", app.Name, error: true);
+            ExitApp();
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"{app.Name} couldn't start.\n\n" + ex.Message, app.Name);
-            ExitThread();
+            NativeDialog.Show($"{app.Name} couldn't start.\n\n" + ex.Message, app.Name, error: true);
+            ExitApp();
         }
-    }
-
-    ToolStripMenuItem DockMenu()
-    {
-        var dock = new ToolStripMenuItem("Dock as sidebar");
-        void Add(string text, Func<PopupForm, bool> isChecked, Action<PopupForm> click)
-        {
-            var item = new ToolStripMenuItem(text, null, (_, _) => { if (popup != null) click(popup); });
-            dock.DropDownItems.Add(item);
-            dock.DropDownOpening += (_, _) => item.Checked = popup != null && isChecked(popup);
-        }
-        Add("Left", p => p.DockSide == "left", p => p.SetDock("left", p.DockAutoHide));
-        Add("Right", p => p.DockSide == "right", p => p.SetDock("right", p.DockAutoHide));
-        if (app.CanDockTop) Add("Top", p => p.DockSide == "top", p => p.SetDock("top", p.DockAutoHide));
-        if (app.CanDockTop) Add("Compact top bar", p => p.DockCompact, p => p.SetDockCompact(!p.DockCompact));
-        Add("Auto-hide", p => p.DockAutoHide, p => p.SetDock(p.DockSide == "" ? "right" : p.DockSide, !p.DockAutoHide));
-        Add("Undock", _ => false, p => p.SetDock("", p.DockAutoHide));
-        return dock;
-    }
-
-    ToolStripMenuItem ThemeMenu()
-    {
-        var menu = new ToolStripMenuItem("Theme");
-        var themes = new[] { ("System", "system"), ("Light", "light"), ("Dark", "dark") };
-        if (app.SeasonalThemes) themes = [.. themes, ("Christmas", "christmas"), ("Pride", "pride")];
-        foreach (var (text, value) in themes)
-        {
-            var item = new ToolStripMenuItem(text, null, (_, _) => { if (popup != null) popup.SetTheme(value); });
-            menu.DropDownItems.Add(item);
-            menu.DropDownOpening += (_, _) => item.Checked = popup?.Theme == value;
-        }
-        return menu;
     }
 
     bool IsStartupEnabled() => Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue(app.Id) != null;
@@ -151,12 +186,20 @@ sealed class TrayContext : ApplicationContext
         else key.DeleteValue(app.Id, false);
     }
 
-    protected override void ExitThreadCore()
+    void ExitApp()
     {
-        tray.Visible = false;
-        tray.Dispose();
-        popup?.Dispose();
+        if (exiting) return;
+        exiting = true;
+        showWait?.Unregister(null);
+        exitWait?.Unregister(null);
+        tray?.Dispose();
+        tray = null;
+        try { popup?.Close(); } catch { }
         tokens?.Dispose();
-        base.ExitThreadCore();
+        Exit();
     }
+
+    public IXamlType GetXamlType(Type type) => metadataProvider.GetXamlType(type);
+    public IXamlType GetXamlType(string fullName) => metadataProvider.GetXamlType(fullName);
+    public XmlnsDefinition[] GetXmlnsDefinitions() => metadataProvider.GetXmlnsDefinitions();
 }

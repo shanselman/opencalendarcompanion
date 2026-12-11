@@ -54,6 +54,8 @@ if (host) {
       document.documentElement.dataset.theme = m.theme;
       updateSnow();
       render();
+    } else if (m.type === "backdrop") {
+      document.documentElement.dataset.mica = m.mica ? "true" : "false";
     } else if (m.type === "teamsAvailable") {
       state.teamsAvailable = m.available === true;
     } else if (m.type === "keepOpenChanged") {

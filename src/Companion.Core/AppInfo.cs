@@ -1,4 +1,5 @@
 using System.Reflection;
+using Windows.System;
 
 namespace Companion;
 
@@ -8,7 +9,7 @@ public sealed record AppInfo(
     string Name,          // e.g. "Open Calendar Companion"
     string OpenLabel,     // tray menu text, e.g. "Open calendar"
     string OwaUrl,        // the Outlook on the web page whose sign-in tokens we borrow
-    Keys Hotkey,          // default key, used with Win+Alt
+    VirtualKey Hotkey,    // default key, used with Win+Alt
     Assembly Resources,   // assembly with the embedded wwwroot/* UI
     bool SeasonalThemes = false) // offers the Christmas and Pride themes, which need styles in its wwwroot
 {

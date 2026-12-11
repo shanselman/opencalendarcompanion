@@ -1,54 +1,46 @@
-using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using Microsoft.UI;
 
 namespace Companion;
 
-// Draws a simple calendar glyph so the app ships without any image assets.
+// Loads the application's embedded Win32 icon for the tray icon and WinUI AppWindow without System.Drawing.
 public static class AppIcon
 {
-    static Icon? cached;
+    static nint largeIcon;
+    static nint smallIcon;
+    static bool loaded;
 
-    public static Icon Get()
+    public static nint GetHandle(bool small = false)
     {
-        if (cached != null) return cached;
+        EnsureLoaded();
+        var handle = small ? smallIcon : largeIcon;
+        return handle != 0 ? handle : LoadIconW(0, (nint)32512); // IDI_APPLICATION
+    }
+
+    public static IconId GetIconId() => Win32Interop.GetIconIdFromIcon(GetHandle());
+
+    static void EnsureLoaded()
+    {
+        if (loaded) return;
+        loaded = true;
         try
         {
-            if (Environment.ProcessPath is { } exe && Icon.ExtractAssociatedIcon(exe) is { } embedded)
-                return cached = embedded;
+            if (Environment.ProcessPath is { } exe)
+            {
+                var large = new nint[1];
+                var small = new nint[1];
+                if (ExtractIconExW(exe, 0, large, small, 1) > 0)
+                {
+                    largeIcon = large[0];
+                    smallIcon = small[0] != 0 ? small[0] : large[0];
+                }
+            }
         }
         catch { }
-        using var bmp = new Bitmap(64, 64);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.Transparent);
-            using var body = new SolidBrush(Color.White);
-            using var head = new SolidBrush(Color.FromArgb(0x47, 0x9E, 0xF5));
-            using var dot = new SolidBrush(Color.FromArgb(0x24, 0x24, 0x24));
-            g.FillPath(body, Rounded(new Rectangle(4, 8, 56, 52), 10));
-            g.FillPath(head, Rounded(new Rectangle(4, 8, 56, 18), 10));
-            g.FillRectangle(head, 4, 18, 56, 8);
-            for (var r = 0; r < 2; r++)
-                for (var c = 0; c < 3; c++)
-                    g.FillRectangle(dot, 14 + c * 14, 32 + r * 12, 8, 7);
-        }
-        var h = bmp.GetHicon();
-        cached = (Icon)Icon.FromHandle(h).Clone();
-        DestroyIcon(h);
-        return cached;
     }
 
-    static GraphicsPath Rounded(Rectangle r, int radius)
-    {
-        var p = new GraphicsPath();
-        var d = radius * 2;
-        p.AddArc(r.X, r.Y, d, d, 180, 90);
-        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        p.CloseFigure();
-        return p;
-    }
-
-    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern uint ExtractIconExW(string lpszFile, int nIconIndex, nint[] phiconLarge, nint[] phiconSmall, uint nIcons);
+    [DllImport("user32.dll")]
+    static extern nint LoadIconW(nint hInstance, nint lpIconName);
 }

@@ -1,5 +1,6 @@
 using System.Reflection;
 using Companion;
+using Windows.System;
 
 namespace OpenFilesCompanion;
 
@@ -9,11 +10,11 @@ static class Program
     static void Main()
     {
         var app = new AppInfo("OpenFilesCompanion", "Open Files Companion", "Open files",
-            "https://outlook.office.com/people/", Keys.F, Assembly.GetExecutingAssembly());
+            "https://outlook.office.com/people/", VirtualKey.F, Assembly.GetExecutingAssembly());
         CompanionApp.Run(app, (popup, tokens) =>
         {
             var source = new FilesSource(tokens);
-            popup.Disposed += (_, _) => source.Dispose();
+            popup.Closed += (_, _) => source.Dispose();
             popup.SettingsRequested = () => popup.Post(new { type = "settings" });
             popup.AccountChanging = () =>
             {
@@ -32,7 +33,7 @@ static class Program
                         case "search":
                             var extensions = message.GetProperty("extensions").EnumerateArray()
                                 .Select(e => e.GetString() ?? "").ToArray();
-                            var query = PopupForm.Str(message, "query");
+                            var query = PopupWindow.Str(message, "query");
                             var searchScope = message.TryGetProperty("scope", out var scope)
                                 ? scope.GetString() ?? "" : "filename";
                             if (message.TryGetProperty("priority", out var priority))
@@ -50,7 +51,7 @@ static class Program
                                 }).ToArray()
                             };
                         case "fileAction":
-                            return new { message = source.Act(PopupForm.Str(message, "key"), PopupForm.Str(message, "action")) };
+                            return new { message = source.Act(PopupWindow.Str(message, "key"), PopupWindow.Str(message, "action")) };
                         case "signIn":
                             tokens.ShowForSignIn();
                             return new { message = "Complete sign-in, then search again." };

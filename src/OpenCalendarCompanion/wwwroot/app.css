@@ -29,6 +29,30 @@
   }
 }
 
+/* Genuine Windows 11 Mica backdrop showing through transparent WebView2 chrome. */
+:root[data-mica="true"]:not([data-theme="christmas"]) {
+  --bg: transparent;
+  --grid-bg: rgba(32, 32, 32, .56);
+  --surface: rgba(255, 255, 255, .06);
+  --surface-hover: rgba(255, 255, 255, .095);
+  --border: rgba(255, 255, 255, .085);
+  --line: rgba(255, 255, 255, .08);
+}
+:root[data-mica="true"]:not([data-theme="christmas"]) .menu,
+:root[data-mica="true"]:not([data-theme="christmas"]) .month-picker { background: #2c2c2c; }
+@media (prefers-color-scheme: light) {
+  :root[data-mica="true"]:not([data-theme="christmas"]) {
+    --bg: transparent;
+    --grid-bg: rgba(255, 255, 255, .65);
+    --surface: rgba(255, 255, 255, .72);
+    --surface-hover: rgba(0, 0, 0, .045);
+    --border: rgba(0, 0, 0, .08);
+    --line: rgba(0, 0, 0, .07);
+  }
+  :root[data-mica="true"]:not([data-theme="christmas"]) .menu,
+  :root[data-mica="true"]:not([data-theme="christmas"]) .month-picker { background: #ffffff; }
+}
+
 /* ---------- seasonal themes (picked from the ... or tray Theme menu) ---------- */
 :root[data-theme="christmas"] {
   --bg: #10261a; --grid-bg: #0d2116; --surface: #183522; --surface-hover: #1f412b;

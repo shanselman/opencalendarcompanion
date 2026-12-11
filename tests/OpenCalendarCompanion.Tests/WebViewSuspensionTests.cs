@@ -202,26 +202,28 @@ public class WebViewSuspensionTests
     }
 
     [Fact]
-    public void HiddenFormBecomesInvisibleWhileKeepingItsNativeHandle()
+    public void HiddenToolWindowBecomesInvisibleWhileKeepingItsNativeHandle()
     {
-        using var form = new OwaTokenProvider.HiddenForm
+        const uint wsPopup = 0x80000000, wsExToolWindow = 0x00000080;
+        var hwnd = CreateWindowExW(wsExToolWindow, "STATIC", "HiddenOwaHost", wsPopup, -20000, -20000, 100, 100, 0, 0, 0, 0);
+        try
         {
-            ShowInTaskbar = false,
-            StartPosition = FormStartPosition.Manual,
-            Location = new Point(-20000, -20000),
-            Size = new Size(100, 100),
-            Opacity = 0,
-        };
-        form.Show();
-        Assert.True(form.IsHandleCreated);
-        Assert.True(IsWindowVisible(form.Handle));
+            ShowWindow(hwnd, 4 /* SW_SHOWNOACTIVATE */);
+            Assert.True(IsWindow(hwnd));
+            Assert.True(IsWindowVisible(hwnd));
 
-        form.Hide();
-        Assert.True(form.IsHandleCreated);
-        Assert.False(form.Visible);
-        Assert.False(IsWindowVisible(form.Handle));
+            ShowWindow(hwnd, 0 /* SW_HIDE */);
+            Assert.True(IsWindow(hwnd));
+            Assert.False(IsWindowVisible(hwnd));
+        }
+        finally { DestroyWindow(hwnd); }
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern bool IsWindowVisible(nint hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern nint CreateWindowExW(uint exStyle, string className, string windowName, uint style,
+        int x, int y, int width, int height, nint parent, nint menu, nint instance, nint param);
+    [DllImport("user32.dll")] static extern bool DestroyWindow(nint hWnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(nint hWnd, int cmd);
+    [DllImport("user32.dll")] static extern bool IsWindow(nint hWnd);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(nint hWnd);
 }

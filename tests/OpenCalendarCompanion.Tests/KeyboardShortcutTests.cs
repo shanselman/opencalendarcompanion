@@ -1,5 +1,5 @@
-using System.Windows.Forms;
 using Companion;
+using Windows.System;
 using Xunit;
 
 namespace OpenCalendarCompanion.Tests;
@@ -7,10 +7,10 @@ namespace OpenCalendarCompanion.Tests;
 public class KeyboardShortcutTests
 {
     [Theory]
-    [InlineData(Keys.C, "Win+Alt+C")]
-    [InlineData(Keys.P, "Win+Alt+P")]
-    [InlineData(Keys.F, "Win+Alt+Shift+F")]
-    public void DefaultsAvoidShortcutConflicts(Keys key, string expected) =>
+    [InlineData(VirtualKey.C, "Win+Alt+C")]
+    [InlineData(VirtualKey.P, "Win+Alt+P")]
+    [InlineData(VirtualKey.F, "Win+Alt+Shift+F")]
+    public void DefaultsAvoidShortcutConflicts(VirtualKey key, string expected) =>
         Assert.Equal(expected, KeyboardShortcut.Default(key).ToString());
 
     [Theory]
@@ -26,7 +26,7 @@ public class KeyboardShortcutTests
     [Fact]
     public void CustomAndDisabledShortcutsRoundTrip()
     {
-        foreach (var shortcut in new[] { new KeyboardShortcut(8, Keys.F12), new KeyboardShortcut(6, Keys.D3), KeyboardShortcut.Disabled })
+        foreach (var shortcut in new[] { new KeyboardShortcut(8, VirtualKey.F12), new KeyboardShortcut(6, VirtualKey.Number3), KeyboardShortcut.Disabled })
             Assert.Equal(shortcut, KeyboardShortcut.Parse(shortcut.Serialize()));
     }
 
@@ -36,9 +36,9 @@ public class KeyboardShortcutTests
         var unregistered = new List<int>();
         var saved = false;
         using var registration = new ShortcutRegistration((id, _) => id == 1, unregistered.Add);
-        var original = KeyboardShortcut.Default(Keys.C);
+        var original = KeyboardShortcut.Default(VirtualKey.C);
         Assert.True(registration.TrySet(original));
-        Assert.False(registration.TrySet(new KeyboardShortcut(8, Keys.C), _ => saved = true));
+        Assert.False(registration.TrySet(new KeyboardShortcut(8, VirtualKey.C), _ => saved = true));
         Assert.Equal(original, registration.Current);
         Assert.Equal(1, registration.Id);
         Assert.Empty(unregistered);
@@ -50,9 +50,9 @@ public class KeyboardShortcutTests
     {
         var unregistered = new List<int>();
         using var registration = new ShortcutRegistration((_, _) => true, unregistered.Add);
-        var original = KeyboardShortcut.Default(Keys.P);
+        var original = KeyboardShortcut.Default(VirtualKey.P);
         registration.TrySet(original);
-        Assert.Throws<IOException>(() => registration.TrySet(new KeyboardShortcut(8, Keys.P), _ => throw new IOException("Read only")));
+        Assert.Throws<IOException>(() => registration.TrySet(new KeyboardShortcut(8, VirtualKey.P), _ => throw new IOException("Read only")));
         Assert.Equal(original, registration.Current);
         Assert.Equal(1, registration.Id);
         Assert.Equal([2], unregistered);
@@ -63,8 +63,8 @@ public class KeyboardShortcutTests
     {
         var active = new HashSet<int>();
         using var registration = new ShortcutRegistration((id, _) => active.Add(id), id => active.Remove(id));
-        registration.TrySet(KeyboardShortcut.Default(Keys.F));
-        Assert.True(registration.TrySet(new KeyboardShortcut(8, Keys.F), _ => Assert.Equal(2, active.Count)));
+        registration.TrySet(KeyboardShortcut.Default(VirtualKey.F));
+        Assert.True(registration.TrySet(new KeyboardShortcut(8, VirtualKey.F), _ => Assert.Equal(2, active.Count)));
         Assert.Single(active);
         Assert.True(registration.TrySet(KeyboardShortcut.Disabled, _ => Assert.Single(active)));
         Assert.Empty(active);
@@ -75,7 +75,7 @@ public class KeyboardShortcutTests
     public void DisablingAfterStartupConflictIsStillPersisted()
     {
         using var registration = new ShortcutRegistration((_, _) => false, _ => { });
-        Assert.False(registration.TrySet(KeyboardShortcut.Default(Keys.C)));
+        Assert.False(registration.TrySet(KeyboardShortcut.Default(VirtualKey.C)));
         KeyboardShortcut? saved = null;
         Assert.True(registration.TrySet(KeyboardShortcut.Disabled, value => saved = value));
         Assert.Equal(KeyboardShortcut.Disabled, saved);

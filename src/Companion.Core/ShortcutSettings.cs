@@ -1,9 +1,18 @@
 using System.Security;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
+using Windows.System;
+using WinRT.Interop;
 
 namespace Companion;
 
-public sealed partial class PopupForm
+public sealed partial class PopupWindow
 {
+    Window? shortcutWindow;
+
     public string ShortcutLabel => shortcuts.Current.ToString();
 
     void LoadShortcut()
@@ -24,42 +33,105 @@ public sealed partial class PopupForm
     }
 
     void ShowShortcutError(string message) =>
-        MessageBox.Show(this, message, app.Name + " - Keyboard shortcut", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        NativeDialog.Show(message, app.Name + " - Keyboard shortcut", warning: true);
 
     public void ConfigureShortcut()
     {
-        using var dialog = new Form
+        if (shortcutWindow != null)
         {
-            Text = app.Name + " - Keyboard shortcut",
-            FormBorderStyle = FormBorderStyle.FixedDialog,
-            StartPosition = FormStartPosition.CenterScreen,
-            AutoScaleMode = AutoScaleMode.Dpi,
-            ClientSize = new Size(440, 235),
-            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false
-        };
+            shortcutWindow.Activate();
+            return;
+        }
+
         var current = shortcuts.Current.Enabled ? shortcuts.Current : KeyboardShortcut.Default(app.Hotkey);
-        var enabled = new CheckBox { Text = "Enable global keyboard shortcut", Checked = shortcuts.Current.Enabled, AutoSize = true, Location = new Point(16, 16) };
-        var modifiers = new FlowLayoutPanel { Location = new Point(16, 50), Size = new Size(400, 30) };
+        var enabled = new CheckBox
+        {
+            Content = "Enable global keyboard shortcut",
+            IsChecked = shortcuts.Current.Enabled,
+        };
+        var modifiers = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
         var boxes = new[] { ("Ctrl", 2u), ("Alt", 1u), ("Shift", 4u), ("Win", 8u) }
-            .Select(m => (Box: new CheckBox { Text = m.Item1, Checked = (current.Modifiers & m.Item2) != 0, AutoSize = true }, Flag: m.Item2)).ToArray();
-        modifiers.Controls.AddRange(boxes.Select(m => (Control)m.Box).ToArray());
-        var label = new Label { Text = "Key:", AutoSize = true, Location = new Point(16, 93) };
-        var keys = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(60, 88), Width = 120 };
-        keys.Items.AddRange(Enum.GetValues<Keys>().Where(KeyboardShortcut.AllowedKey).Distinct().Cast<object>().ToArray());
-        keys.SelectedItem = current.Key;
-        var help = new Label { Text = "Ctrl+Alt (even with Shift) can interfere with AltGr typing.\nUse Win to avoid that. Shift alone isn't allowed.", AutoSize = true, Location = new Point(16, 130) };
-        var save = new Button { Text = "Save", Location = new Point(250, 190), Width = 80 };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(340, 190), Width = 80 };
+            .Select(m => (Box: new CheckBox { Content = m.Item1, IsChecked = (current.Modifiers & m.Item2) != 0, MinWidth = 0 }, Flag: m.Item2))
+            .ToArray();
+        foreach (var (box, _) in boxes) modifiers.Children.Add(box);
+
+        var allowedKeys = Enum.GetValues<VirtualKey>().Where(KeyboardShortcut.AllowedKey).Distinct().ToArray();
+        var keys = new ComboBox
+        {
+            Width = 140,
+            ItemsSource = allowedKeys.Select(k => new KeyOption(k, KeyboardShortcut.KeyLabel(k))).ToArray(),
+            DisplayMemberPath = nameof(KeyOption.Label),
+            SelectedIndex = Math.Max(0, Array.IndexOf(allowedKeys, current.Key)),
+        };
+        var keyRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        keyRow.Children.Add(new TextBlock { Text = "Key:", VerticalAlignment = VerticalAlignment.Center });
+        keyRow.Children.Add(keys);
+
+        var help = new TextBlock
+        {
+            Text = "Ctrl+Alt (even with Shift) can interfere with AltGr typing.\nUse Win to avoid that. Shift alone isn't allowed.",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.78,
+            FontSize = 12,
+        };
+
+        var save = new Button { Content = "Save", MinWidth = 88 };
+        if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accent) && accent is Style accentStyle)
+            save.Style = accentStyle;
+        var cancel = new Button { Content = "Cancel", MinWidth = 88 };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(save);
+        buttons.Children.Add(cancel);
+
+        var layout = new StackPanel
+        {
+            Spacing = 12,
+            Padding = new Thickness(20),
+            RequestedTheme = root.RequestedTheme,
+        };
+        layout.Children.Add(enabled);
+        layout.Children.Add(modifiers);
+        layout.Children.Add(keyRow);
+        layout.Children.Add(help);
+        layout.Children.Add(buttons);
+
         void UpdateEnabled()
         {
-            modifiers.Enabled = keys.Enabled = enabled.Checked;
+            var on = enabled.IsChecked == true;
+            foreach (var (box, _) in boxes) box.IsEnabled = on;
+            keys.IsEnabled = on;
         }
-        enabled.CheckedChanged += (_, _) => UpdateEnabled();
+        enabled.Checked += (_, _) => UpdateEnabled();
+        enabled.Unchecked += (_, _) => UpdateEnabled();
         UpdateEnabled();
+
+        var dialog = new Window
+        {
+            Title = app.Name + " - Keyboard shortcut",
+            Content = layout,
+            SystemBackdrop = Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported() ? new MicaBackdrop() : null,
+        };
+        var dialogHwnd = WindowNative.GetWindowHandle(dialog);
+        dialog.AppWindow.SetIcon(AppIcon.GetIconId());
+        dialog.AppWindow.IsShownInSwitchers = false;
+        if (dialog.AppWindow.Presenter is OverlappedPresenter p)
+        {
+            p.IsResizable = false;
+            p.IsMaximizable = false;
+            p.IsMinimizable = false;
+        }
+
+        var scale = Win32.GetWindowDpi(dialogHwnd) / 96.0;
+        var width = (int)Math.Round(460 * scale);
+        var height = (int)Math.Round(275 * scale);
+        var wa = DisplayMonitor.FromPoint(Win32.CursorPosition()).WorkingArea;
+        dialog.AppWindow.MoveAndResize(new RectInt32(wa.Left + (wa.Width - width) / 2, wa.Top + (wa.Height - height) / 2, width, height));
+
         save.Click += (_, _) =>
         {
-            var shortcut = enabled.Checked
-                ? new KeyboardShortcut(boxes.Where(m => m.Box.Checked).Aggregate(0u, (flags, m) => flags | m.Flag), (Keys)keys.SelectedItem!)
+            var selectedKey = (keys.SelectedItem as KeyOption)?.Key ?? current.Key;
+            var shortcut = enabled.IsChecked == true
+                ? new KeyboardShortcut(boxes.Where(m => m.Box.IsChecked == true).Aggregate(0u, (flags, m) => flags | m.Flag), selectedKey)
                 : KeyboardShortcut.Disabled;
             try
             {
@@ -69,20 +141,24 @@ public sealed partial class PopupForm
                     key.SetValue("KeyboardShortcut", value.Serialize());
                 }))
                 {
-                    MessageBox.Show(dialog, $"Couldn't register {shortcut}. It may already be in use. Your previous shortcut is unchanged.",
-                        dialog.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    NativeDialog.Show($"Couldn't register {shortcut}. It may already be in use. Your previous shortcut is unchanged.",
+                        dialog.Title, warning: true, owner: dialogHwnd);
                     return;
                 }
-                dialog.DialogResult = DialogResult.OK;
+                dialog.Close();
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or SecurityException)
             {
-                MessageBox.Show(dialog, ex.Message, dialog.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                NativeDialog.Show(ex.Message, dialog.Title, warning: true, owner: dialogHwnd);
             }
         };
-        dialog.Controls.AddRange([enabled, modifiers, label, keys, help, save, cancel]);
-        dialog.AcceptButton = save;
-        dialog.CancelButton = cancel;
-        dialog.ShowDialog();
+        cancel.Click += (_, _) => dialog.Close();
+        layout.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape) dialog.Close(); };
+        dialog.Closed += (_, _) => { if (ReferenceEquals(shortcutWindow, dialog)) shortcutWindow = null; };
+
+        shortcutWindow = dialog;
+        dialog.Activate();
     }
+
+    sealed record KeyOption(VirtualKey Key, string Label);
 }

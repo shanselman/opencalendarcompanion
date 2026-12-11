@@ -1,18 +1,26 @@
 using System.Globalization;
+using Windows.System;
 
 namespace Companion;
 
-internal sealed record KeyboardShortcut(uint Modifiers, Keys Key)
+internal sealed record KeyboardShortcut(uint Modifiers, VirtualKey Key)
 {
-    internal static KeyboardShortcut Disabled => new(0, Keys.None);
+    internal static KeyboardShortcut Disabled => new(0, VirtualKey.None);
     // Files adds Shift to avoid the Windows Feedback Hub shortcut.
-    internal static KeyboardShortcut Default(Keys key) => new(key == Keys.F ? 13u : 9u, key); // Win + Alt [+ Shift]
-    internal bool Enabled => Key != Keys.None;
+    internal static KeyboardShortcut Default(VirtualKey key) => new(key == VirtualKey.F ? 13u : 9u, key); // Win + Alt [+ Shift]
+    internal bool Enabled => Key != VirtualKey.None;
     internal bool IsValid => this == Disabled ||
         (Modifiers != 0 && (Modifiers & ~15u) == 0 && (Modifiers & 11) != 0 && AllowedKey(Key));
 
-    internal static bool AllowedKey(Keys key) =>
-        key is >= Keys.A and <= Keys.Z or >= Keys.D0 and <= Keys.D9 or >= Keys.F1 and <= Keys.F24;
+    internal static bool AllowedKey(VirtualKey key) =>
+        key is >= VirtualKey.A and <= VirtualKey.Z
+            or >= VirtualKey.Number0 and <= VirtualKey.Number9
+            or >= VirtualKey.F1 and <= VirtualKey.F24;
+
+    internal static string KeyLabel(VirtualKey key) =>
+        key is >= VirtualKey.Number0 and <= VirtualKey.Number9
+            ? ((int)key - (int)VirtualKey.Number0).ToString(CultureInfo.InvariantCulture)
+            : key.ToString();
 
     internal string Serialize() => $"{Modifiers}:{(int)Key}";
 
@@ -23,7 +31,7 @@ internal sealed record KeyboardShortcut(uint Modifiers, Keys Key)
             uint.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var modifiers) &&
             int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var key))
         {
-            var shortcut = new KeyboardShortcut(modifiers, (Keys)key);
+            var shortcut = new KeyboardShortcut(modifiers, (VirtualKey)key);
             if (shortcut.IsValid) return shortcut;
         }
         throw new FormatException("The saved keyboard shortcut is invalid. Choose a new shortcut from the tray menu.");
@@ -37,7 +45,7 @@ internal sealed record KeyboardShortcut(uint Modifiers, Keys Key)
         if ((Modifiers & 2) != 0) parts.Add("Ctrl");
         if ((Modifiers & 1) != 0) parts.Add("Alt");
         if ((Modifiers & 4) != 0) parts.Add("Shift");
-        parts.Add(Key is >= Keys.D0 and <= Keys.D9 ? ((int)Key - (int)Keys.D0).ToString(CultureInfo.InvariantCulture) : Key.ToString());
+        parts.Add(KeyLabel(Key));
         return string.Join("+", parts);
     }
 }
