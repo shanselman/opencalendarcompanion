@@ -38,7 +38,7 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
     readonly OwaUnloadSuspension unload;
     readonly Dictionary<string, (string Token, DateTimeOffset Expires)> tokens = [];
     readonly Dictionary<string, TaskCompletionSource<string>> pending = [];
-    bool capturedSinceNavigate;
+    bool capturedSinceNavigate, signInVisible;
     System.Windows.Forms.Timer? promptTimer, giveUpTimer;
 
     public OwaTokenProvider(CoreWebView2Environment env, AppInfo app)
@@ -52,6 +52,7 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
             StartPosition = FormStartPosition.Manual,
             Location = new Point(-20000, -20000),
             Size = new Size(900, 760),
+            Opacity = 0,
             Icon = AppIcon.Get(),
         };
         view = new WebView2 { Dock = DockStyle.Fill };
@@ -88,6 +89,12 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
     {
         form.Show();
         await view.EnsureCoreWebView2Async(env);
+        // Hide once WebView2 has its native host handle so no WS_VISIBLE window lingers offscreen.
+        if (!signInVisible)
+        {
+            form.Opacity = 1;
+            HideForm();
+        }
         var cw = view.CoreWebView2;
         foreach (var filter in new[] { "*/owa/service.svc*", "*/api/v2.0/*", "*/search/api/*", "https://graph.microsoft.com/*", "https://presence.teams.microsoft.com/*" })
             cw.AddWebResourceRequestedFilter(filter, CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
@@ -138,8 +145,10 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
 
     public void ShowForSignIn()
     {
+        signInVisible = true;
         unload.CancelAndResume();
         var wa = Screen.PrimaryScreen!.WorkingArea;
+        form.Opacity = 1;
         form.Location = new Point(wa.Left + (wa.Width - form.Width) / 2, wa.Top + (wa.Height - form.Height) / 2);
         form.FormBorderStyle = FormBorderStyle.Sizable;
         form.Show();
@@ -147,7 +156,11 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
         if (pending.Count == 0) GetTokenAsync();
     }
 
-    void HideForm() => form.Location = new Point(-20000, -20000);
+    void HideForm()
+    {
+        signInVisible = false;
+        form.Hide();
+    }
 
     // Free OWA's memory and suspend the hidden renderer once about:blank loads; we'll wake it again near token expiry.
     void Unload()
@@ -219,8 +232,9 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
 
     public void Dispose() { suspension.Dispose(); idleSuspendTimer.Dispose(); promptTimer?.Dispose(); giveUpTimer?.Dispose(); form.Dispose(); }
 
-    sealed class HiddenForm : Form
+    internal sealed class HiddenForm : Form
     {
+        protected override bool ShowWithoutActivation => true;
         protected override CreateParams CreateParams
         {
             get { var cp = base.CreateParams; cp.ExStyle |= 0x80; return cp; } // WS_EX_TOOLWINDOW: keep out of Alt+Tab

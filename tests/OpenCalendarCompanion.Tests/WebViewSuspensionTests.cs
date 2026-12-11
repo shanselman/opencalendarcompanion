@@ -200,4 +200,28 @@ public class WebViewSuspensionTests
         Assert.True(suspension.IsSleeping);
         Assert.Equal(["visible:True", "navigate:about:blank", "visible:False", "trySuspend"], actions);
     }
+
+    [Fact]
+    public void HiddenFormBecomesInvisibleWhileKeepingItsNativeHandle()
+    {
+        using var form = new OwaTokenProvider.HiddenForm
+        {
+            ShowInTaskbar = false,
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(-20000, -20000),
+            Size = new Size(100, 100),
+            Opacity = 0,
+        };
+        form.Show();
+        Assert.True(form.IsHandleCreated);
+        Assert.True(IsWindowVisible(form.Handle));
+
+        form.Hide();
+        Assert.True(form.IsHandleCreated);
+        Assert.False(form.Visible);
+        Assert.False(IsWindowVisible(form.Handle));
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool IsWindowVisible(nint hWnd);
 }
