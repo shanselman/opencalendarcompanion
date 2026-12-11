@@ -107,7 +107,9 @@ public sealed partial class PopupForm
         if (!toggle) pendingSince = null;
         else if ((pendingSince ??= DateTime.UtcNow) < DateTime.UtcNow.AddMilliseconds(-SystemInformation.MouseHoverTime))
         {
+            var wasSleeping = collapsed && suspension.IsSleeping;
             SetCollapsed(!collapsed);
+            if (wasSleeping) Post(new { type = "shown" });
             pendingSince = null;
         }
     }
@@ -122,7 +124,16 @@ public sealed partial class PopupForm
     void SetCollapsed(bool on)
     {
         collapsed = on;
-        Cloak(on);
+        if (on)
+        {
+            Cloak(true);
+            suspension.MarkHidden();
+        }
+        else
+        {
+            suspension.Resume();
+            Cloak(false);
+        }
     }
 
     bool DockWndProc(ref Message m)

@@ -27,11 +27,15 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
     static readonly TimeSpan SignInPromptDelay = TimeSpan.FromSeconds(20);
     // If OWA signed in but never called a service we're waiting for, stop waiting for it.
     static readonly TimeSpan UnavailableDelay = TimeSpan.FromSeconds(45);
+    static readonly TimeSpan InitialSuspendDelay = TimeSpan.FromSeconds(2);
 
     readonly CoreWebView2Environment env;
     readonly string owaUrl;
     readonly Form form;
     readonly WebView2 view;
+    readonly System.Windows.Forms.Timer idleSuspendTimer;
+    readonly WebViewSuspension suspension;
+    readonly OwaUnloadSuspension unload;
     readonly Dictionary<string, (string Token, DateTimeOffset Expires)> tokens = [];
     readonly Dictionary<string, TaskCompletionSource<string>> pending = [];
     bool capturedSinceNavigate;
@@ -52,13 +56,31 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
         };
         view = new WebView2 { Dock = DockStyle.Fill };
         form.Controls.Add(view);
+        idleSuspendTimer = new System.Windows.Forms.Timer { Interval = (int)InitialSuspendDelay.TotalMilliseconds };
+        suspension = new WebViewSuspension(
+            visible => { if (!view.IsDisposed) view.Visible = visible; },
+            () => !view.IsDisposed && view.CoreWebView2 is { IsSuspended: true },
+            async () => !view.IsDisposed && view.CoreWebView2 is { } cw && await cw.TrySuspendAsync(),
+            () => { if (!view.IsDisposed && view.CoreWebView2 is { IsSuspended: true } cw) cw.Resume(); },
+            _ => { },
+            () => { if (!form.IsDisposed) { idleSuspendTimer.Stop(); idleSuspendTimer.Start(); } },
+            () => idleSuspendTimer.Stop());
+        idleSuspendTimer.Tick += async (_, _) =>
+        {
+            idleSuspendTimer.Stop();
+            await suspension.SuspendNowAsync();
+        };
+        unload = new OwaUnloadSuspension(
+            suspension,
+            action => { if (!form.IsDisposed && form.IsHandleCreated) form.BeginInvoke(action); },
+            () => { if (!view.IsDisposed) view.CoreWebView2?.Navigate("about:blank"); });
         form.FormClosing += (_, e) =>
         {
             if (e.CloseReason != CloseReason.UserClosing) return;
             e.Cancel = true;
-            HideForm();
             // The user gave up on signing in: fail the waits so the UI can offer "Try again".
             FailPending("Sign-in was cancelled.");
+            Unload();
         };
     }
 
@@ -71,6 +93,13 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
             cw.AddWebResourceRequestedFilter(filter, CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
         cw.WebResourceRequested += OnRequest;
         cw.NewWindowRequested += (_, e) => e.Handled = true;
+        cw.NavigationCompleted += async (_, _) =>
+        {
+            if (form.IsDisposed || view.IsDisposed) return;
+            await unload.OnNavigationCompletedAsync(view.CoreWebView2?.Source, pending.Count > 0);
+        };
+        suspension.MarkReady();
+        if (pending.Count == 0) suspension.MarkHidden();
     }
 
     public string Host { get; private set; } = "https://outlook.office.com";
@@ -91,6 +120,7 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
     void Load()
     {
         capturedSinceNavigate = false;
+        unload.CancelAndResume();
         view.CoreWebView2.Navigate(owaUrl);
         promptTimer?.Dispose();
         promptTimer = new System.Windows.Forms.Timer { Interval = (int)SignInPromptDelay.TotalMilliseconds };
@@ -108,6 +138,7 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
 
     public void ShowForSignIn()
     {
+        unload.CancelAndResume();
         var wa = Screen.PrimaryScreen!.WorkingArea;
         form.Location = new Point(wa.Left + (wa.Width - form.Width) / 2, wa.Top + (wa.Height - form.Height) / 2);
         form.FormBorderStyle = FormBorderStyle.Sizable;
@@ -118,13 +149,13 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
 
     void HideForm() => form.Location = new Point(-20000, -20000);
 
-    // Free OWA's memory; we'll load it again when a token is near expiry.
+    // Free OWA's memory and suspend the hidden renderer once about:blank loads; we'll wake it again near token expiry.
     void Unload()
     {
         promptTimer?.Stop();
         giveUpTimer?.Stop();
         HideForm();
-        form.BeginInvoke(() => view.CoreWebView2.Navigate("about:blank"));
+        unload.BeginUnload();
     }
 
     void FailPending(string message)
@@ -138,6 +169,7 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
 
     public async Task SwitchAccountAsync()
     {
+        unload.CancelAndResume();
         view.CoreWebView2.CookieManager.DeleteAllCookies();
         await view.CoreWebView2.Profile.ClearBrowsingDataAsync();
         tokens.Clear();
@@ -185,7 +217,7 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
         catch { return null; }
     }
 
-    public void Dispose() { promptTimer?.Dispose(); giveUpTimer?.Dispose(); form.Dispose(); }
+    public void Dispose() { suspension.Dispose(); idleSuspendTimer.Dispose(); promptTimer?.Dispose(); giveUpTimer?.Dispose(); form.Dispose(); }
 
     sealed class HiddenForm : Form
     {

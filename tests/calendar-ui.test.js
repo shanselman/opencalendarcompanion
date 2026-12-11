@@ -519,3 +519,21 @@ test("Check for updates in the three-dot menu requests an update check and close
   assert.equal(app.messages.at(-1).type, "checkUpdates");
   assert.equal(app.get("menu").hidden, true);
 });
+
+test("flushing a queued wake notification right before shown triggers one refresh and disables Join until verified", async () => {
+  const app = calendar();
+  await app.reply([{ ...timed, joinUrl: "https://teams.microsoft.com/l/meetup-join/old" }]);
+  const before = app.messages.filter((m) => m.type === "load").length;
+
+  // Even when less than 60s elapsed since the last load, a deferred resumed event forces a single refresh.
+  app.advance(20 * 1000);
+  app.emit({ type: "resumed" });
+  app.emit({ type: "shown" });
+  assert.equal(app.messages.filter((m) => m.type === "load").length, before + 1);
+  assert.equal(findClass(app.get("scroller"), "join").attributes.disabled, true);
+  assert.equal(app.get("upNext").disabled, true);
+
+  await app.reply([{ ...timed, joinUrl: "https://teams.microsoft.com/l/meetup-join/new" }]);
+  assert.equal(findClass(app.get("scroller"), "join").attributes.disabled, undefined);
+  assert.equal(app.get("upNext").disabled, false);
+});
