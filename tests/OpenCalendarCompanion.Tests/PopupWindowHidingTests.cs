@@ -91,6 +91,17 @@ public class PopupWindowHidingTests
         Assert.True(popupRank > secondPreviousRank);
     }
 
+    [Fact]
+    public void PopupFormDisablesMaximizeBox()
+    {
+        const int GwlStyle = -16, WsMaximizeBox = 0x00010000;
+        var info = new AppInfo("TestCompanion", "Test Companion", "Open test", "https://outlook.office.com/", Keys.C, typeof(PopupForm).Assembly);
+        using var form = new PopupForm(info);
+
+        Assert.False(form.MaximizeBox);
+        Assert.Equal(0, GetWindowLong(form.Handle, GwlStyle) & WsMaximizeBox);
+    }
+
     static Form CreateHiddenWindow(string title, bool topMost) => new()
     {
         Text = title,

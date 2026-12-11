@@ -60,6 +60,7 @@ public sealed partial class PopupForm : Form
         };
         Text = app.Name;
         FormBorderStyle = FormBorderStyle.None;
+        MaximizeBox = false;
         ShowInTaskbar = true;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
@@ -173,10 +174,11 @@ public sealed partial class PopupForm : Form
     static void WriteRectangle(nint address, Rectangle bounds) =>
         Marshal.StructureToPtr(new RECT { L = bounds.Left, T = bounds.Top, R = bounds.Right, B = bounds.Bottom }, address, false);
 
-    // WS_MINIMIZEBOX | WS_SYSMENU let the taskbar button minimize and restore a borderless window.
+    // WS_MINIMIZEBOX | WS_SYSMENU let the taskbar button minimize and restore a borderless window;
+    // explicitly clear WS_MAXIMIZEBOX (0x00010000, shared with Control's WS_TABSTOP) so Win+Up/Snap cannot maximize it.
     protected override CreateParams CreateParams
     {
-        get { var cp = base.CreateParams; cp.Style |= 0x00020000 | 0x00080000; return cp; }
+        get { var cp = base.CreateParams; cp.Style = (cp.Style | 0x00020000 | 0x00080000) & ~0x00010000; return cp; }
     }
 
     public bool IsOpen => Visible && WindowState != FormWindowState.Minimized && !collapsed && (!Docked || ActiveForm == this);
