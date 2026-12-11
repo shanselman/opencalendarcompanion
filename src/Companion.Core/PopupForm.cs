@@ -7,9 +7,9 @@ using Microsoft.Win32;
 
 namespace Companion;
 
-// The borderless popup, like the original companion apps. It lives on the taskbar:
-// "hidden" means minimized, so its taskbar button (pinnable) is always there. Clicking the
-// button restores it right above the button; clicking it again or clicking away minimizes it.
+// The borderless popup, like the original companion apps. When open it has a pinnable taskbar
+// button; clicking away or toggling it hides the window (SW_HIDE) so it stays completely out
+// of Alt+Tab while pinned taskbar clicks, the tray icon, and the global hotkey reopen it.
 public sealed partial class PopupForm : Form
 {
     const int WM_SYSCOMMAND = 0x0112, SC_MINIMIZE = 0xF020, SC_RESTORE = 0xF120;
@@ -109,7 +109,7 @@ public sealed partial class PopupForm : Form
     void SetKeepOpen(bool on)
     {
         keepOpen = on;
-        if (!Docked && WindowState != FormWindowState.Minimized) TopMost = !on;
+        if (!Docked && Visible && WindowState != FormWindowState.Minimized) TopMost = !on;
         if (!on) keptBounds = null;
     }
 
@@ -207,8 +207,9 @@ public sealed partial class PopupForm : Form
         };
         SetTheme(Settings.GetValue("Theme") as string ?? "system");
         cw.Navigate($"https://{app.VirtualHost}/index.html");
-        MinimizePopup();
+        HidePopupWindow();
         Opacity = 1;
+        suspension.MarkHidden();
 
         var corner = 2; // DWMWCP_ROUND
         DwmSetWindowAttribute(Handle, 33, ref corner, sizeof(int));
@@ -264,6 +265,10 @@ public sealed partial class PopupForm : Form
 
     public void ShowPopupFromLauncher()
     {
+        if (IsOpen) { HidePopup(); return; }
+        // Clicking a pinned taskbar button while open deactivates (hides) us on mouse-down; if Explorer
+        // also launches a second instance on mouse-up, don't immediately re-show.
+        if ((DateTime.UtcNow - lastHidden).TotalMilliseconds < 300) return;
         var cursor = Cursor.Position;
         var onTaskbar = TaskbarPlacement.BoundsFor(Screen.FromPoint(cursor).Bounds)?.Contains(cursor) == true;
         ShowPopup(screenPreference.LauncherAnchor(cursor, onTaskbar));
@@ -324,12 +329,12 @@ public sealed partial class PopupForm : Form
     {
         if (Docked) { if (autoHide) SetCollapsed(true); return; }
         if (!IsOpen) return;
-        MinimizePopup();
+        HidePopupWindow();
         lastHidden = DateTime.UtcNow;
         suspension.MarkHidden();
     }
 
-    void MinimizePopup() => PopupWindowHiding.Minimize(Handle, GetForegroundWindow() == Handle);
+    void HidePopupWindow() => PopupWindowHiding.Hide(Handle, GetForegroundWindow() == Handle, Hide);
 
     void Cloak(bool on)
     {
@@ -504,33 +509,23 @@ internal sealed class PopupScreenPreference
 
 internal static class PopupWindowHiding
 {
-    internal const int SwMinimize = 6, SwShowMinNoActive = 7;
     internal const uint SwpNoActivateZOrder = 0x0001 | 0x0002 | 0x0010; // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
-    internal static readonly nint HwndNoTopMost = -2, HwndBottom = 1;
+    internal static readonly nint HwndNoTopMost = -2;
 
-    // Minimizing a TopMost window leaves it in the topmost Z-order band, ahead of normal windows in
-    // Alt+Tab. Drop WS_EX_TOPMOST and move it to the bottom without disturbing whatever has focus.
-    internal static void Minimize(nint handle, bool isForeground) =>
-        Minimize(handle, isForeground, SetWindowPos, ShowWindow);
+    // Hiding the window (SW_HIDE via Form.Hide) removes it completely from Alt+Tab, unlike minimizing.
+    // Drop WS_EX_TOPMOST first when dismissing from the foreground so Windows returns focus cleanly.
+    internal static void Hide(nint handle, bool isForeground, Action hideForm) =>
+        Hide(handle, isForeground, SetWindowPos, hideForm);
 
-    internal static void Minimize(
+    internal static void Hide(
         nint handle,
         bool isForeground,
         Func<nint, nint, int, int, int, int, uint, bool> setWindowPos,
-        Func<nint, int, bool> showWindow)
+        Action hideForm)
     {
-        if (isForeground)
-        {
-            setWindowPos(handle, HwndNoTopMost, 0, 0, 0, 0, SwpNoActivateZOrder);
-            showWindow(handle, SwMinimize);
-        }
-        else
-        {
-            showWindow(handle, SwShowMinNoActive);
-        }
-        setWindowPos(handle, HwndBottom, 0, 0, 0, 0, SwpNoActivateZOrder);
+        if (isForeground) setWindowPos(handle, HwndNoTopMost, 0, 0, 0, 0, SwpNoActivateZOrder);
+        hideForm();
     }
 
-    [DllImport("user32.dll")] static extern bool ShowWindow(nint hWnd, int cmd);
     [DllImport("user32.dll")] static extern bool SetWindowPos(nint hWnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
 }

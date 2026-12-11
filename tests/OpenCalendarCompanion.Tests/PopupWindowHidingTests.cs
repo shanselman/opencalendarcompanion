@@ -11,10 +11,10 @@ public class PopupWindowHidingTests
     const int GwlExStyle = -20, WsExTopMost = 0x00000008;
 
     [Fact]
-    public void ActiveDismissDropsTopMostMinimizesAndMovesToBottomWithoutActivating()
+    public void ActiveDismissDropsTopMostBeforeHiding()
     {
         var calls = new List<string>();
-        PopupWindowHiding.Minimize(
+        PopupWindowHiding.Hide(
             handle: 42,
             isForeground: true,
             setWindowPos: (h, after, _, _, _, _, flags) =>
@@ -22,25 +22,20 @@ public class PopupWindowHidingTests
                 calls.Add($"pos:{h}:{after}:{flags}");
                 return true;
             },
-            showWindow: (h, cmd) =>
-            {
-                calls.Add($"show:{h}:{cmd}");
-                return true;
-            });
+            hideForm: () => calls.Add("hide"));
 
         Assert.Equal(
         [
             $"pos:42:{PopupWindowHiding.HwndNoTopMost}:{PopupWindowHiding.SwpNoActivateZOrder}",
-            $"show:42:{PopupWindowHiding.SwMinimize}",
-            $"pos:42:{PopupWindowHiding.HwndBottom}:{PopupWindowHiding.SwpNoActivateZOrder}",
+            "hide",
         ], calls);
     }
 
     [Fact]
-    public void InactiveDismissMinimizesWithoutActivatingAndMovesStraightToBottom()
+    public void InactiveDismissHidesWithoutTouchingZOrderOrActivation()
     {
         var calls = new List<string>();
-        PopupWindowHiding.Minimize(
+        PopupWindowHiding.Hide(
             handle: 42,
             isForeground: false,
             setWindowPos: (h, after, _, _, _, _, flags) =>
@@ -48,47 +43,35 @@ public class PopupWindowHidingTests
                 calls.Add($"pos:{h}:{after}:{flags}");
                 return true;
             },
-            showWindow: (h, cmd) =>
-            {
-                calls.Add($"show:{h}:{cmd}");
-                return true;
-            });
+            hideForm: () => calls.Add("hide"));
 
-        Assert.Equal(
-        [
-            $"show:42:{PopupWindowHiding.SwShowMinNoActive}",
-            $"pos:42:{PopupWindowHiding.HwndBottom}:{PopupWindowHiding.SwpNoActivateZOrder}",
-        ], calls);
+        Assert.Equal(["hide"], calls);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void MinimizedTopMostPopupDropsTopMostAndMovesBehindNormalWindows(bool isForeground)
+    public void HidingPopupRemovesWindowFromAltTabWhileKeepingHandleAlive(bool isForeground)
     {
-        using var previous = CreateHiddenWindow("Previous", topMost: false);
-        using var secondPrevious = CreateHiddenWindow("SecondPrevious", topMost: false);
         using var popup = CreateHiddenWindow("Popup", topMost: true);
-        secondPrevious.Show();
-        previous.Show();
         popup.Show();
         Application.DoEvents();
 
-        Assert.True(IsTopMost(popup.Handle));
-        Assert.True(ZOrderIndex(popup.Handle) < ZOrderIndex(previous.Handle));
+        Assert.True(popup.Visible);
+        Assert.True(IsWindowVisible(popup.Handle));
 
-        PopupWindowHiding.Minimize(popup.Handle, isForeground);
+        PopupWindowHiding.Hide(popup.Handle, isForeground, popup.Hide);
         Application.DoEvents();
 
-        Assert.Equal(FormWindowState.Minimized, popup.WindowState);
-        Assert.False(IsTopMost(popup.Handle));
-        var previousRank = ZOrderIndex(previous.Handle);
-        var secondPreviousRank = ZOrderIndex(secondPrevious.Handle);
-        var popupRank = ZOrderIndex(popup.Handle);
-        Assert.True(previousRank >= 0);
-        Assert.True(secondPreviousRank >= 0);
-        Assert.True(popupRank > previousRank);
-        Assert.True(popupRank > secondPreviousRank);
+        Assert.False(popup.Visible);
+        Assert.False(IsWindowVisible(popup.Handle));
+        Assert.True(popup.IsHandleCreated);
+        if (isForeground) Assert.False(IsTopMost(popup.Handle));
+
+        popup.Show();
+        Application.DoEvents();
+        Assert.True(popup.Visible);
+        Assert.True(IsWindowVisible(popup.Handle));
     }
 
     [Fact]
@@ -116,20 +99,6 @@ public class PopupWindowHidingTests
 
     static bool IsTopMost(nint handle) => (GetWindowLong(handle, GwlExStyle) & WsExTopMost) != 0;
 
-    static int ZOrderIndex(nint target)
-    {
-        var index = 0;
-        var found = -1;
-        EnumWindows((h, _) =>
-        {
-            if (h == target) { found = index; return false; }
-            index++;
-            return true;
-        }, 0);
-        return found;
-    }
-
-    delegate bool EnumWindowsProc(nint hWnd, nint lParam);
     [DllImport("user32.dll")] static extern int GetWindowLong(nint hWnd, int nIndex);
-    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(nint hWnd);
 }
