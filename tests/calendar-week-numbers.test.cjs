@@ -37,7 +37,7 @@ function ui(saved = new Map()) {
       tag, props: props || {}, children: children.flat(),
       append(...items) { this.children.push(...items); },
     }),
-    icon: () => ({}), eventsOn: () => [], refresh: () => {}, send: () => {}, toggleAllDay: () => {}, toggleFocusTime: () => {}, toggleKeepOpen: () => {}, eventOpener: () => "web", hideTooltip: () => {},
+    icon: () => ({}), eventsOn: () => [], refresh: () => {}, send: () => {}, toggleAllDay: () => {}, toggleFocusTime: () => {}, toggleKeepOpen: () => {}, eventOpener: () => "web", hideTooltip: () => {}, needsPeek: () => false,
   });
   const run = (code) => vm.runInContext(code, context);
   context.render = () => run("renderWeek()");
@@ -205,4 +205,17 @@ test("month picker only adds week numbers for Monday-first weeks", () => {
   grid = picker.children[1];
   assert.equal(grid.props.class, "mp-grid");
   assert.equal(grid.children.length, 7 + 6 * 7);
+});
+
+test("hiding weekends shows a five-day strip and arrow keys skip Saturday and Sunday", () => {
+  const app = ui();
+  menuItem(app.menu(), "Show weekends").props.onclick();
+  assert.equal(app.state.showWeekends, false);
+  assert.equal(app.saved.get("showWeekends"), "false");
+  assert.deepEqual(app.elements.get("days").children.map((day) => day.children[1].children[0]),
+    ["30", "1", "2", "3", "4"]);
+  assert.equal(app.elements.get("days").style.gridTemplateColumns, "repeat(5, 1fr)");
+  assert.equal(app.run("localIso(stepDay(new Date(2026, 11, 4), 1)).slice(0, 10)"), "2026-12-07");
+  assert.equal(app.run("localIso(stepDay(new Date(2026, 11, 7), -1)).slice(0, 10)"), "2026-12-04");
+  assert.equal(ui(app.saved).state.showWeekends, false);
 });

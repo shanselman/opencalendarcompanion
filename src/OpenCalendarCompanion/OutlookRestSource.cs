@@ -136,7 +136,10 @@ sealed partial class OutlookRestSource(ITokenProvider tokens, HttpClient? client
         }
         var preview = S("BodyPreview");
         var location = S("Location", "DisplayName");
-        var join = S("OnlineMeeting", "JoinUrl") ?? S("OnlineMeetingUrl") ?? FindJoinUrl(location) ?? FindJoinUrl(preview);
+        var locationUri = S("Location", "LocationUri");
+        var join = S("OnlineMeeting", "JoinUrl") ?? S("OnlineMeetingUrl")
+            ?? FindJoinUrl(location) ?? FindLocationUrl(location) ?? FindLocationUrl(locationUri)
+            ?? FindJoinUrl(preview);
         var cats = e["Categories"]?.AsArray();
         return new CalendarEvent(
             Id: S("Id") ?? Guid.NewGuid().ToString(),
@@ -184,6 +187,22 @@ sealed partial class OutlookRestSource(ITokenProvider tokens, HttpClient? client
         return m.Success ? m.Value.TrimEnd('.', ',', ')', '>') : null;
     }
 
+    // A meeting's Location field can hold a direct URL (for example a podcast studio or custom room link).
+    internal static string? FindLocationUrl(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var m = LocationUrlRegex().Match(text);
+        if (!m.Success) return null;
+        var candidate = m.Value.TrimEnd('.', ',', ')', '>', ';', ':');
+        return Uri.TryCreate(candidate, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && !string.IsNullOrEmpty(uri.Host)
+            ? candidate : null;
+    }
+
     [GeneratedRegex(@"https://(?:teams\.microsoft\.com/l/meetup-join|teams\.live\.com/meet|(?:[\w-]+\.)*zoom\.us/(?:j|my|w)/|meet\.google\.com/|(?:[\w-]+\.)*webex\.com/(?:meet|join|[\w.-]+/j\.php)|(?:[\w-]+\.)*gotomeeting\.com/join|(?:[\w-]+\.)*chime\.aws/)[^\s""'<>]*", RegexOptions.IgnoreCase)]
     private static partial Regex JoinUrlRegex();
+
+    [GeneratedRegex(@"https?://[^\s""'<>]+", RegexOptions.IgnoreCase)]
+    private static partial Regex LocationUrlRegex();
 }

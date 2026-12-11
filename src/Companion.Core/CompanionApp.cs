@@ -43,7 +43,7 @@ sealed class TrayContext : ApplicationContext
         var startup = new ToolStripMenuItem("Start with Windows") { Checked = IsStartupEnabled(), CheckOnClick = true };
         startup.CheckedChanged += (_, _) => SetStartup(startup.Checked);
         var menu = new ContextMenuStrip();
-        var open = menu.Items.Add(app.OpenLabel, null, (_, _) => popup?.ShowPopup());
+        var open = menu.Items.Add(app.OpenLabel, null, (_, _) => popup?.ShowPopupFromTray());
         menu.Opening += (_, _) => open.Text = $"{app.OpenLabel}\t{popup?.ShortcutLabel ?? "Starting..."}";
         menu.Items.Add("Keyboard shortcut...", null, (_, _) => popup?.ConfigureShortcut());
         menu.Items.Add("Refresh", null, (_, _) => popup?.RequestRefresh());
@@ -115,6 +115,8 @@ sealed class TrayContext : ApplicationContext
         }
         Add("Left", p => p.DockSide == "left", p => p.SetDock("left", p.DockAutoHide));
         Add("Right", p => p.DockSide == "right", p => p.SetDock("right", p.DockAutoHide));
+        if (app.CanDockTop) Add("Top", p => p.DockSide == "top", p => p.SetDock("top", p.DockAutoHide));
+        if (app.CanDockTop) Add("Compact top bar", p => p.DockCompact, p => p.SetDockCompact(!p.DockCompact));
         Add("Auto-hide", p => p.DockAutoHide, p => p.SetDock(p.DockSide == "" ? "right" : p.DockSide, !p.DockAutoHide));
         Add("Undock", _ => false, p => p.SetDock("", p.DockAutoHide));
         return dock;
@@ -123,7 +125,9 @@ sealed class TrayContext : ApplicationContext
     ToolStripMenuItem ThemeMenu()
     {
         var menu = new ToolStripMenuItem("Theme");
-        foreach (var (text, value) in new[] { ("System", "system"), ("Light", "light"), ("Dark", "dark") })
+        var themes = new[] { ("System", "system"), ("Light", "light"), ("Dark", "dark") };
+        if (app.SeasonalThemes) themes = [.. themes, ("Christmas", "christmas"), ("Pride", "pride")];
+        foreach (var (text, value) in themes)
         {
             var item = new ToolStripMenuItem(text, null, (_, _) => { if (popup != null) popup.SetTheme(value); });
             menu.DropDownItems.Add(item);

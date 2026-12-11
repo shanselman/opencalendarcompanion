@@ -208,7 +208,7 @@ function onShown() {
 let meetingSlot = null, meetingTimer;
 function currentMeeting() {
   if (!cache.meeting || Date.now() - cache.meeting.at > 60000) {
-    cache.meeting = { at: Date.now(), promise: request("meeting").then((m) => m || null,
+    cache.meeting = { at: Date.now(), promise: request("meeting").then((m) => m?.people?.length ? m : null,
       (err) => { console.warn("Current meeting lookup failed:", err); return null; }) };
   }
   return cache.meeting.promise;

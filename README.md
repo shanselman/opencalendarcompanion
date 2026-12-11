@@ -34,21 +34,22 @@ IT admins can turn off update checks by setting the `DisableUpdateCheck` DWORD t
 
 ## Features
 
-- **Pin it to the taskbar.** Clicking its taskbar button opens the calendar right above that button; click again (or click away) to tuck it away. The tray icon and **Win+Alt+C** work too, reopening on the last monitor used.
+- **Pin it to the taskbar.** Clicking its taskbar button opens the calendar next to that button; click again (or click away) to tuck it away. Clicking the tray icon opens it next to the tray instead. The popup leaves room for the taskbar, including an auto-hiding taskbar. **Win+Alt+C** reopens it on the last monitor used.
 - **Day view**: a color-coded timeline that uses your Outlook category colors. It shows a now line, overlapping meetings side by side, and tentative meetings hatched.
 - **Agenda view**: an upcoming list grouped by day.
 - **Show or hide all-day events** from the **...** menu. They're shown by default; hiding them also removes them from search and the week strip's busy-day dots.
 - **Show or hide focus and break time** from the **...** menu. This hides the focus, break, catch-up and learning blocks that Viva Insights books on your own calendar, in any language; meetings organized by others stay visible.
 - **Show other calendars** from **...** > **Calendars…**, such as a personal Gmail calendar shared with or subscribed to in your Microsoft 365 mailbox, family calendars, or colleagues' calendars. Each extra calendar uses its Outlook color, and the event's tooltip names its calendar. Only your main calendar is shown until you pick others; your choice is remembered.
-- **Week strip** with dots on busy days, a month picker, and Today, plus keyboard navigation (arrow keys, `t` for today, `Esc`). The **...** menu can start weeks on Monday and show ISO week numbers; the default is Sunday without numbers, and switching back to Sunday turns the numbers off.
-- **Join** buttons for Teams, Zoom, Webex, Google Meet, and other online-meeting links.
+- **Week strip** with dots on busy days, a month picker, and Today, plus keyboard navigation (arrow keys, `t` for today, `Esc`). The **...** menu can start weeks on Monday and show ISO week numbers; the default is Sunday without numbers, and switching back to Sunday turns the numbers off. Turn off **Show weekends** to see only Monday to Friday; the arrow keys then skip the weekend.
+- **Join** buttons for Teams, Zoom, Webex, Google Meet, other online-meeting links, and any meeting whose location is a URL.
 - **Freshness before Join.** Calendar refreshes after wake and every five minutes. Saved events remain visible during a refresh or network failure, but Join and Copy meeting link stay disabled until verified. A failed refresh shows an explicit warning and **Try again**.
 - **Search** across subject, location, organizer, and body preview.
 - **Hover over an event** to see its full subject, time, location, and organizer.
 - **Private, personal, and confidential events** show a lock icon, and the tooltip names the Outlook sensitivity.
 - **Right-click an event** to join it, copy the meeting link, open it in Outlook or Teams, or email the organizer.
 - **Dock as a sidebar** on the left or right edge, always visible or auto-hidden. Drag the inner edge to resize.
-- Follows the Windows light or dark theme, or pick **Light** or **Dark** from the tray's Theme menu (or the ••• menu in the calendar). Options to start with Windows (quietly, in the background) and to switch accounts.
+- **Dock to the top** of the screen as a horizontal bar: the controls sit on the left and the day runs left to right, with overlapping meetings stacked. Scroll with the mouse wheel; drag the bottom edge to resize. Turn on **Compact top bar** (in the ••• menu or the tray's dock menu) to shrink it to a single 48 px row; the menu, date picker and right-click actions briefly expand it and it folds back when the mouse leaves.
+- Follows the Windows light or dark theme, or pick **Light**, **Dark**, **Christmas** (with gently falling snow) or **Pride** from the tray's Theme menu (or **...** > **Theme…** in the calendar). Options to start with Windows (quietly, in the background) and to switch accounts.
 - Closing its taskbar window, or **Exit** from the tray menu, quits the app.
 
 Read-only by design. Creating or editing events opens Outlook on the web by default. The **...** menu can switch this to Outlook Classic, which opens the matching appointment directly (if it can't find it, the event opens on the web instead), or to Teams when the Teams app is installed.

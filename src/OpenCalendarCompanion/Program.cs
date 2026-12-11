@@ -12,7 +12,7 @@ static class Program
     static void Main()
     {
         var app = new AppInfo("OpenCalendarCompanion", "Open Calendar Companion", "Open calendar",
-            "https://outlook.office.com/calendar/view/day", Keys.C, Assembly.GetExecutingAssembly());
+            "https://outlook.office.com/calendar/view/day", Keys.C, Assembly.GetExecutingAssembly(), SeasonalThemes: true) { CanDockTop = true };
         CompanionApp.Run(app, (popup, tokens) =>
         {
             var source = new OutlookRestSource(tokens);

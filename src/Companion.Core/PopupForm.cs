@@ -71,12 +71,13 @@ public sealed partial class PopupForm : Form
     }
 
     // Theme: "system" follows Windows; "light" or "dark" forces the page's prefers-color-scheme.
+    // Apps with SeasonalThemes also accept "christmas" (a dark look) and "pride" (rainbow accents that follow Windows).
     string theme = "system";
     public string Theme => theme;
 
     public void SetTheme(string value)
     {
-        theme = value is "light" or "dark" ? value : "system";
+        theme = value is "light" or "dark" || app.SeasonalThemes && value is "christmas" or "pride" ? value : "system";
         Settings.SetValue("Theme", theme);
         if (suspension.IsSleeping) themeDirty = true;
         else ApplyThemeToWebView();
@@ -90,7 +91,7 @@ public sealed partial class PopupForm : Form
         cw.Profile.PreferredColorScheme = theme switch
         {
             "light" => CoreWebView2PreferredColorScheme.Light,
-            "dark" => CoreWebView2PreferredColorScheme.Dark,
+            "dark" or "christmas" => CoreWebView2PreferredColorScheme.Dark,
             _ => CoreWebView2PreferredColorScheme.Auto,
         };
     }
@@ -107,7 +108,7 @@ public sealed partial class PopupForm : Form
     void SetKeepOpen(bool on)
     {
         keepOpen = on;
-        if (!Docked) TopMost = !on;
+        if (!Docked && WindowState != FormWindowState.Minimized) TopMost = !on;
         if (!on) keptBounds = null;
     }
 
@@ -198,13 +199,13 @@ public sealed partial class PopupForm : Form
         cw.NewWindowRequested += (_, e) => { e.Handled = true; OpenUrl(e.Uri); };
         cw.NavigationCompleted += (_, _) =>
         {
-            Post(new { type = "dock", side = dock, autoHide });
+            Post(new { type = "dock", side = dock, autoHide, compact });
             Post(new { type = "theme", theme = Theme });
             suspension.MarkReady();
         };
         SetTheme(Settings.GetValue("Theme") as string ?? "system");
         cw.Navigate($"https://{app.VirtualHost}/index.html");
-        WindowState = FormWindowState.Minimized;
+        MinimizePopup();
         Opacity = 1;
 
         var corner = 2; // DWMWCP_ROUND
@@ -231,7 +232,13 @@ public sealed partial class PopupForm : Form
         if (IsOpen) { HidePopup(); return; }
         // Clicking the tray icon deactivates (minimizes) us first; don't immediately re-show.
         if ((DateTime.UtcNow - lastHidden).TotalMilliseconds < 300) return;
-        ShowPopup(screenPreference.LauncherAnchor(Cursor.Position));
+        ShowPopupFromTray();
+    }
+
+    public void ShowPopupFromTray()
+    {
+        var cursor = Cursor.Position;
+        ShowPopup(TaskbarPlacement.TrayAnchor(cursor, TaskbarPlacement.BoundsFor(Screen.FromPoint(cursor).Bounds)));
     }
 
     Point? lastAnchor;
@@ -245,7 +252,7 @@ public sealed partial class PopupForm : Form
     public async Task ShowInitialPopupAsync(Point launchPoint)
     {
         var anchor = launchPoint;
-        if (Screen.FromPoint(launchPoint).WorkingArea.Contains(launchPoint) && taskbarButton != null)
+        if (TaskbarPlacement.BoundsFor(Screen.FromPoint(launchPoint).Bounds)?.Contains(launchPoint) != true && taskbarButton != null)
         {
             try { anchor = await taskbarButton.WaitAsync(TimeSpan.FromMilliseconds(250)) ?? launchPoint; }
             catch (TimeoutException) { }
@@ -256,7 +263,7 @@ public sealed partial class PopupForm : Form
     public void ShowPopupFromLauncher()
     {
         var cursor = Cursor.Position;
-        var onTaskbar = !Screen.FromPoint(cursor).WorkingArea.Contains(cursor);
+        var onTaskbar = TaskbarPlacement.BoundsFor(Screen.FromPoint(cursor).Bounds)?.Contains(cursor) == true;
         ShowPopup(screenPreference.LauncherAnchor(cursor, onTaskbar));
     }
 
@@ -280,6 +287,7 @@ public sealed partial class PopupForm : Form
         var screen = keptScreen ?? Screen.FromPoint(screenPreference.Select(anchor, Cursor.Position));
         screenPreference.Remember(screen.Bounds.Location);
         var wa = screen.WorkingArea;
+        var taskbar = TaskbarPlacement.BoundsFor(screen.Bounds);
 
         // Cloak while restoring so the window doesn't flash at its old spot or play the restore animation.
         Cloak(true);
@@ -292,24 +300,17 @@ public sealed partial class PopupForm : Form
 
         var scale = DeviceDpi / 96.0;
         var margin = (int)(12 * scale);
-        var w = (int)(PopupWidth * scale);
-        var h = Math.Min((int)(PopupHeight * scale), wa.Height - margin * 2);
-        var x = wa.Left > screen.Bounds.Left ? wa.Left + margin : wa.Right - w - margin;
-        var y = wa.Top > screen.Bounds.Top ? wa.Top + margin : wa.Bottom - h - margin;
-        if (anchor is { } a && screen.Bounds.Contains(a) && !wa.Contains(a)) lastAnchor = a;
-        // No taskbar click to go by (Start menu, hotkey, tray menu, first open after --background): use the button lookup.
+        if (anchor is { } a && taskbar?.Contains(a) == true) lastAnchor = a;
+        // No taskbar click to go by (Start menu, hotkey, first open after --background): use the button lookup.
         else if (anchor != null || lastAnchor == null)
             lastAnchor = taskbarButton is { IsCompletedSuccessfully: true, Result: { } button } ? button : null;
-        if (lastAnchor is { } p && screen.Bounds.Contains(p))
-        {
-            var horizontalTaskbar = wa.Width == screen.Bounds.Width;
-            if (horizontalTaskbar) x = Math.Clamp(p.X - w / 2, wa.Left + margin, wa.Right - w - margin);
-            else y = Math.Clamp(p.Y - h / 2, wa.Top + margin, wa.Bottom - h - margin);
-        }
-        var bounds = keptScreen != null && keptBounds is { } saved ? saved : new Rectangle(x, y, w, h);
+        var bounds = keptScreen != null && keptBounds is { } saved ? saved
+            : TaskbarPlacement.PopupBounds(screen.Bounds, wa, taskbar, lastAnchor,
+                new Size((int)(PopupWidth * scale), (int)(PopupHeight * scale)), margin);
 
         Bounds = bounds;
         if (Bounds != bounds) Bounds = bounds; // a kept spot on a monitor with another DPI gets rescaled once by WM_DPICHANGED
+        TopMost = !keepOpen;
         restoring = false;
         Cloak(false);
         Activate();
@@ -321,10 +322,12 @@ public sealed partial class PopupForm : Form
     {
         if (Docked) { if (autoHide) SetCollapsed(true); return; }
         if (!IsOpen) return;
-        WindowState = FormWindowState.Minimized;
+        MinimizePopup();
         lastHidden = DateTime.UtcNow;
         suspension.MarkHidden();
     }
+
+    void MinimizePopup() => PopupWindowHiding.Minimize(Handle, GetForegroundWindow() == Handle);
 
     void Cloak(bool on)
     {
@@ -339,7 +342,7 @@ public sealed partial class PopupForm : Form
         base.OnResize(e);
         // Restored by something other than WM_SYSCOMMAND (e.g. Alt+Tab): put it in the right place.
         if (!restoring && !Docked && lastState == FormWindowState.Minimized && WindowState == FormWindowState.Normal)
-            BeginInvoke(() => ShowPopup());
+            BeginInvoke(ShowPopupFromLauncher);
         else if (!Docked && WindowState == FormWindowState.Minimized)
             suspension.MarkHidden();
         lastState = WindowState;
@@ -377,6 +380,8 @@ public sealed partial class PopupForm : Form
             case "mail": OpenUrl(MailtoUrl(Str(m, "to"), Str(m, "subject"))); break;
             case "hide": HidePopup(); break;
             case "dock": SetDock(Str(m, "side"), m.TryGetProperty("autoHide", out var a) && a.GetBoolean()); break;
+            case "dockCompact": SetDockCompact(m.TryGetProperty("on", out var c) && c.ValueKind == JsonValueKind.True); break;
+            case "peek": PeekDock(m.TryGetProperty("on", out var p) && p.ValueKind == JsonValueKind.True); break;
             case "theme": SetTheme(Str(m, "theme")); break;
             case "keepOpen": SetKeepOpen(m.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True); break;
             case "drag": BeginDrag(); break;
@@ -461,6 +466,7 @@ public sealed partial class PopupForm : Form
         base.Dispose(disposing);
     }
 
+    [DllImport("user32.dll")] static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint vk);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -492,4 +498,37 @@ internal sealed class PopupScreenPreference
         onTaskbar || lastScreenPoint is null ? cursor : null;
     internal Point Select(Point? anchor, Point cursor) => anchor ?? lastScreenPoint ?? cursor;
     internal void Remember(Point screenPoint) => lastScreenPoint = screenPoint;
+}
+
+internal static class PopupWindowHiding
+{
+    internal const int SwMinimize = 6, SwShowMinNoActive = 7;
+    internal const uint SwpNoActivateZOrder = 0x0001 | 0x0002 | 0x0010; // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+    internal static readonly nint HwndNoTopMost = -2, HwndBottom = 1;
+
+    // Minimizing a TopMost window leaves it in the topmost Z-order band, ahead of normal windows in
+    // Alt+Tab. Drop WS_EX_TOPMOST and move it to the bottom without disturbing whatever has focus.
+    internal static void Minimize(nint handle, bool isForeground) =>
+        Minimize(handle, isForeground, SetWindowPos, ShowWindow);
+
+    internal static void Minimize(
+        nint handle,
+        bool isForeground,
+        Func<nint, nint, int, int, int, int, uint, bool> setWindowPos,
+        Func<nint, int, bool> showWindow)
+    {
+        if (isForeground)
+        {
+            setWindowPos(handle, HwndNoTopMost, 0, 0, 0, 0, SwpNoActivateZOrder);
+            showWindow(handle, SwMinimize);
+        }
+        else
+        {
+            showWindow(handle, SwShowMinNoActive);
+        }
+        setWindowPos(handle, HwndBottom, 0, 0, 0, 0, SwpNoActivateZOrder);
+    }
+
+    [DllImport("user32.dll")] static extern bool ShowWindow(nint hWnd, int cmd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(nint hWnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
 }

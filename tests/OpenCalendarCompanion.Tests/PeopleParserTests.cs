@@ -103,6 +103,135 @@ public class PeopleParserTests
     }
 
     [Fact]
+    public void CurrentMeetingSkipsSelfOnlyEventsIncludingFocusTimeAndAliasMismatches()
+    {
+        static string A(string email, string? type = null) => type == null
+            ? "{\"EmailAddress\":{\"Name\":\"" + email + "\",\"Address\":\"" + email + "\"}}"
+            : "{\"Type\":\"" + type + "\",\"EmailAddress\":{\"Name\":\"" + email + "\",\"Address\":\"" + email + "\"}}";
+        static string T(string t) => "{\"DateTime\":\"" + t + "\",\"TimeZone\":\"UTC\"}";
+        var now = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+
+        var focusOnly = JsonNode.Parse($$"""
+            {"value":[
+              {"Subject":"Focus time","IsOrganizer":true,"ResponseStatus":{"Response":"Organizer"},
+               "Start":{{T("2026-01-01T09:30:00")}},"End":{{T("2026-01-01T10:30:00")}},
+               "Organizer":{{A("alias@example.com")}},"Attendees":[]},
+              {"Subject":"Self in attendees","IsOrganizer":true,"ResponseStatus":{"Response":"Organizer"},
+               "Start":{{T("2026-01-01T09:40:00")}},"End":{{T("2026-01-01T10:30:00")}},
+               "Organizer":{{A("alias@example.com")}},"Attendees":[{{A("alias@example.com")}}]},
+              {"Subject":"Self UPN only","IsOrganizer":true,
+               "Start":{{T("2026-01-01T09:45:00")}},"End":{{T("2026-01-01T10:30:00")}},
+               "Organizer":{{A("me@example.com")}},"Attendees":[{{A("me.upn@example.com")}}]},
+              {"Subject":"Room only","IsOrganizer":true,
+               "Start":{{T("2026-01-01T09:50:00")}},"End":{{T("2026-01-01T10:30:00")}},
+               "Organizer":{{A("me@example.com")}},"Attendees":[{{A("confroom@example.com", "Resource")}}]}
+            ]}
+            """)!;
+
+        // Even with no Graph email at all, empty-attendee and organizer-only events are skipped.
+        Assert.Null(PeopleSource.ParseCurrentMeeting(focusOnly, ["me@example.com", "me.upn@example.com"], now));
+        Assert.Null(PeopleSource.ParseCurrentMeeting(
+            JsonNode.Parse($$"""
+                {"value":[{"Subject":"Focus time","IsOrganizer":true,"Start":{{T("2026-01-01T09:30:00")}},"End":{{T("2026-01-01T10:30:00")}},
+                  "Organizer":{{A("alias@example.com")}},"Attendees":[]}]}
+                """)!, "", now));
+    }
+
+    [Fact]
+    public void CurrentMeetingKeepsOneOnOnesOrganizedBySelfOrOther()
+    {
+        static string A(string email) => "{\"EmailAddress\":{\"Name\":\"" + email + "\",\"Address\":\"" + email + "\"}}";
+        static string T(string t) => "{\"DateTime\":\"" + t + "\",\"TimeZone\":\"UTC\"}";
+        var now = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+
+        var organizedByMe = JsonNode.Parse($$"""
+            {"value":[
+              {"Subject":"1:1 with Bob","IsOrganizer":true,"ResponseStatus":{"Response":"Organizer"},
+               "Start":{{T("2026-01-01T09:30:00")}},"End":{{T("2026-01-01T10:30:00")}},
+               "Organizer":{{A("alias@example.com")}},"Attendees":[{{A("alias@example.com")}},{{A("bob@example.com")}}]},
+              {"Subject":"Focus time","IsOrganizer":true,"ResponseStatus":{"Response":"Organizer"},
+               "Start":{{T("2026-01-01T09:45:00")}},"End":{{T("2026-01-01T10:30:00")}},
+               "Organizer":{{A("alias@example.com")}},"Attendees":[]}
+            ]}
+            """)!;
+        var mine = PeopleSource.ParseCurrentMeeting(organizedByMe, "me@example.com", now);
+        Assert.NotNull(mine);
+        Assert.Equal("1:1 with Bob", mine.Subject);
+        Assert.Equal(["bob@example.com"], mine.People.Select(p => p.Email));
+
+        var organizedByOther = JsonNode.Parse($$"""
+            {"value":[
+              {"Subject":"1:1 with Amy","IsOrganizer":false,"ResponseStatus":{"Response":"Accepted"},
+               "Start":{{T("2026-01-01T09:30:00")}},"End":{{T("2026-01-01T10:30:00")}},
+               "Organizer":{{A("amy@example.com")}},"Attendees":[{{A("me.upn@example.com")}}]}
+            ]}
+            """)!;
+        var other = PeopleSource.ParseCurrentMeeting(organizedByOther, ["me@example.com", "me.upn@example.com"], now);
+        Assert.NotNull(other);
+        Assert.Equal("1:1 with Amy", other.Subject);
+        Assert.Equal(["amy@example.com"], other.People.Select(p => p.Email));
+    }
+
+    [Fact]
+    public async Task CurrentMeetingAsyncSelectsIsOrganizerUsesUpnAndRetriesFailedMeLookup()
+    {
+        var handler = new CurrentMeetingHandler();
+        using var client = new HttpClient(handler);
+        var source = new PeopleSource(new StubTokenProvider(), client);
+
+        // First call: Graph /me fails transiently; Focus time with empty attendees is still filtered out.
+        Assert.Null(await source.CurrentMeetingAsync());
+        Assert.Contains("IsOrganizer", handler.CalendarUrl!);
+        Assert.Equal(1, handler.MeCalls);
+
+        // Second call: Graph /me succeeds with distinct mail + UPN; self-only attendee matching UPN is excluded.
+        handler.MeSucceeds = true;
+        handler.CalendarBody = $$$"""
+            {"value":[{"Subject":"Solo UPN","IsOrganizer":false,
+              "Start":{"DateTime":"{{{DateTime.UtcNow.AddMinutes(-10):yyyy-MM-ddTHH:mm:ss}}}","TimeZone":"UTC"},
+              "End":{"DateTime":"{{{DateTime.UtcNow.AddMinutes(20):yyyy-MM-ddTHH:mm:ss}}}","TimeZone":"UTC"},
+              "Organizer":{"EmailAddress":{"Name":"Me","Address":"me@example.com"}},
+              "Attendees":[{"EmailAddress":{"Name":"Me","Address":"me.upn@example.com"}}]}]}
+            """;
+        Assert.Null(await source.CurrentMeetingAsync());
+        Assert.Equal(2, handler.MeCalls);
+
+        // Third call: cached /me addresses are reused without calling Graph /me again.
+        Assert.Null(await source.CurrentMeetingAsync());
+        Assert.Equal(2, handler.MeCalls);
+    }
+
+    sealed class CurrentMeetingHandler : HttpMessageHandler
+    {
+        public string? CalendarUrl { get; private set; }
+        public int MeCalls { get; private set; }
+        public bool MeSucceeds { get; set; }
+        public string CalendarBody { get; set; } = $$$"""
+            {"value":[{"Subject":"Focus time","IsOrganizer":true,"ResponseStatus":{"Response":"Organizer"},
+              "Start":{"DateTime":"{{{DateTime.UtcNow.AddMinutes(-10):yyyy-MM-ddTHH:mm:ss}}}","TimeZone":"UTC"},
+              "End":{"DateTime":"{{{DateTime.UtcNow.AddMinutes(20):yyyy-MM-ddTHH:mm:ss}}}","TimeZone":"UTC"},
+              "Organizer":{"EmailAddress":{"Name":"Me","Address":"me.upn@example.com"}},
+              "Attendees":[]}]}
+            """;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.Host == "graph.microsoft.com")
+            {
+                MeCalls++;
+                return Task.FromResult(MeSucceeds
+                    ? new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""{"id":"1","displayName":"Me","mail":"me@example.com","userPrincipalName":"me.upn@example.com"}"""),
+                    }
+                    : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }
+            CalendarUrl = request.RequestUri.OriginalString;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(CalendarBody) });
+        }
+    }
+
+    [Fact]
     public void MapUserFallsBackToUpnAndLabelsPhones()
     {
         var u = JsonNode.Parse("""

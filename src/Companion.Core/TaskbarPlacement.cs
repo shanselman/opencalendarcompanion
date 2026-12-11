@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Companion;
@@ -43,6 +44,64 @@ static class TaskbarPlacement
         return Path.GetFileName(path).Equals(Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase) ? 1 : 0;
     }
 
+    internal static Rectangle? BoundsFor(Rectangle monitor)
+    {
+        foreach (var bar in Taskbars())
+        {
+            if (Screen.FromHandle(bar).Bounds != monitor) continue;
+            if (!GetWindowRect(bar, out var rect))
+            {
+                Trace.TraceWarning($"Couldn't get taskbar bounds (Win32 error {Marshal.GetLastWin32Error()}).");
+                continue;
+            }
+            if (rect.Right > rect.Left && rect.Bottom > rect.Top)
+                return VisibleBounds(Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom), monitor);
+            Trace.TraceWarning("Windows reported an empty taskbar rectangle.");
+        }
+        return null;
+    }
+
+    internal static Rectangle VisibleBounds(Rectangle taskbar, Rectangle monitor)
+    {
+        // Auto-hide moves most of the taskbar offscreen; reserve its full size even after it retracts.
+        var width = Math.Min(taskbar.Width, monitor.Width);
+        var height = Math.Min(taskbar.Height, monitor.Height);
+        return new Rectangle(
+            Math.Clamp(taskbar.X, monitor.Left, monitor.Right - width),
+            Math.Clamp(taskbar.Y, monitor.Top, monitor.Bottom - height), width, height);
+    }
+
+    // A tray icon may be in the overflow flyout, above the taskbar rather than inside it.
+    internal static Point TrayAnchor(Point cursor, Rectangle? taskbar) => taskbar is { } bar
+        ? new Point(Math.Clamp(cursor.X, bar.Left, bar.Right - 1), Math.Clamp(cursor.Y, bar.Top, bar.Bottom - 1))
+        : cursor;
+
+    internal static Rectangle PopupBounds(Rectangle monitor, Rectangle workArea, Rectangle? taskbar, Point? anchor, Size size, int margin)
+    {
+        var horizontal = taskbar is { } bar ? bar.Width >= bar.Height : workArea.Width == monitor.Width;
+        if (taskbar is { } bounds)
+        {
+            if (horizontal)
+                workArea = bounds.Top + bounds.Height / 2 < monitor.Top + monitor.Height / 2
+                    ? Rectangle.FromLTRB(workArea.Left, Math.Max(workArea.Top, bounds.Bottom), workArea.Right, workArea.Bottom)
+                    : Rectangle.FromLTRB(workArea.Left, workArea.Top, workArea.Right, Math.Min(workArea.Bottom, bounds.Top));
+            else
+                workArea = bounds.Left + bounds.Width / 2 < monitor.Left + monitor.Width / 2
+                    ? Rectangle.FromLTRB(Math.Max(workArea.Left, bounds.Right), workArea.Top, workArea.Right, workArea.Bottom)
+                    : Rectangle.FromLTRB(workArea.Left, workArea.Top, Math.Min(workArea.Right, bounds.Left), workArea.Bottom);
+        }
+        var w = Math.Min(size.Width, workArea.Width - margin * 2);
+        var h = Math.Min(size.Height, workArea.Height - margin * 2);
+        var x = workArea.Left > monitor.Left ? workArea.Left + margin : workArea.Right - w - margin;
+        var y = workArea.Top > monitor.Top ? workArea.Top + margin : workArea.Bottom - h - margin;
+        if (anchor is { } p && monitor.Contains(p))
+        {
+            if (horizontal) x = Math.Clamp(p.X - w / 2, workArea.Left + margin, workArea.Right - w - margin);
+            else y = Math.Clamp(p.Y - h / 2, workArea.Top + margin, workArea.Bottom - h - margin);
+        }
+        return new Rectangle(x, y, w, h);
+    }
+
     static List<IntPtr> Taskbars()
     {
         var bars = new List<IntPtr>();
@@ -53,6 +112,8 @@ static class TaskbarPlacement
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string? className, string? windowTitle);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    struct RECT { public int Left, Top, Right, Bottom; }
 
     // Just the UI Automation methods we call. The _NN placeholders keep each method at its vtable slot
     // (IUnknown is 0-2), checked against UIAutomationClient.h.

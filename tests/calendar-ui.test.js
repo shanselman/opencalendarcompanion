@@ -228,12 +228,12 @@ test("sidebar button and menu follow the host dock state", () => {
 test("Teams is offered only when installed, and a saved Teams choice falls back to the web", () => {
   const app = calendar(new Map([["appointmentOpener", "teams"]]));
   app.get("more").click();
-  assert.ok(!app.get("menu").children.some((c) => c.textContent === "Open events in Teams"));
+  assert.ok(!app.get("menu").children.some((c) => c.textContent === "Open in Teams"));
   app.get("more").click();
   app.get("newEvent").click();
   assert.equal(app.messages.at(-1).opener, "web");
   app.read("state.teamsAvailable = true");
-  app.choose("more", "Open events in Teams");
+  app.choose("more", "Open in Teams");
   app.get("newEvent").click();
   assert.equal(app.messages.at(-1).opener, "teams");
 });
@@ -536,4 +536,18 @@ test("flushing a queued wake notification right before shown triggers one refres
   await app.reply([{ ...timed, joinUrl: "https://teams.microsoft.com/l/meetup-join/new" }]);
   assert.equal(findClass(app.get("scroller"), "join").attributes.disabled, undefined);
   assert.equal(app.get("upNext").disabled, false);
+});
+
+test("Theme submenu opens all five themes and sends the selected theme", () => {
+  const app = calendar();
+  app.get("more").click();
+  assert.ok(!app.get("menu").children.some((c) => c.textContent === "Dark"));
+  app.get("menu").children.find((c) => c.textContent === "Theme…").click();
+  const items = app.get("menu").children;
+  assert.deepEqual(items.map((c) => c.textContent), ["Match Windows", "Light", "Dark", "Christmas", "Pride"]);
+  assert.equal(items[0].attributes["aria-checked"], "true");
+  items.find((c) => c.textContent === "Dark").click();
+  assert.equal(app.messages.at(-1).type, "theme");
+  assert.equal(app.messages.at(-1).theme, "dark");
+  assert.equal(app.get("menu").hidden, true);
 });

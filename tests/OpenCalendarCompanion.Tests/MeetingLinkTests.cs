@@ -43,4 +43,19 @@ public class MeetingLinkTests
     {
         Assert.Equal(expected, OutlookRestSource.TeamsLink(id));
     }
+
+    [Theory]
+    [InlineData("https://riverside.fm/studio/hanselminutes", "https://riverside.fm/studio/hanselminutes")]
+    [InlineData("Podcast studio: https://zencastr.com/abc123.", "https://zencastr.com/abc123")]
+    [InlineData("http://localhost:8080/room", "http://localhost:8080/room")]
+    [InlineData("Conference Room B", null)]
+    [InlineData("room@contoso.com", null)]
+    [InlineData("javascript:alert(1)", null)]
+    [InlineData("file:///C:/temp/recording", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void RecognizesHttpAndHttpsLocationUrlsOnly(string? location, string? expected)
+    {
+        Assert.Equal(expected, OutlookRestSource.FindLocationUrl(location));
+    }
 }
