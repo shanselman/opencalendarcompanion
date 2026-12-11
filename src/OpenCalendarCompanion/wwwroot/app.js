@@ -792,6 +792,8 @@ function showMenu(x, y, items) {
       onclick: it[1] && (() => { hideMenu(); it[1](); }) }, it[0])));
   el.hidden = false;
   el.scrollTop = 0;
+  el.style.left = "0px";
+  el.style.top = "0px";
   const r = el.getBoundingClientRect();
   el.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + "px";
   el.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + "px";
@@ -840,7 +842,7 @@ $("more").onclick = (e) => {
   const r = e.currentTarget.getBoundingClientRect();
   showMenu(r.right - 220, r.bottom + 4, [
     ["Refresh", () => refresh(true)],
-    ["Open Outlook on the web", () => send({ type: "open", url: "https://outlook.office.com/calendar/" })],
+    ["Open Outlook Web", () => send({ type: "open", url: "https://outlook.office.com/calendar/" })],
     "-",
     ["Dock left", () => setDock("left"), { role: "menuitemradio", "aria-checked": String(state.dock.side === "left") }],
     ["Dock right", () => setDock("right"), { role: "menuitemradio", "aria-checked": String(state.dock.side === "right") }],
@@ -861,18 +863,18 @@ $("more").onclick = (e) => {
       { role: "menuitemcheckbox", "aria-checked": String(state.showWeekNumbers) }],
     ["Show weekends", toggleWeekends, { role: "menuitemcheckbox", "aria-checked": String(state.showWeekends) }],
     "-",
-    ["Open events in Outlook on the web", () => setOpener("web"),
+    ["Open in Outlook Web", () => setOpener("web"),
       { role: "menuitemradio", "aria-checked": String(eventOpener() === "web") }],
-    ["Open events in Outlook Classic", () => setOpener("classic"),
+    ["Open in Outlook Classic", () => setOpener("classic"),
       { role: "menuitemradio", "aria-checked": String(eventOpener() === "classic") }],
-    state.teamsAvailable && ["Open events in Teams", () => setOpener("teams"),
+    state.teamsAvailable && ["Open in Teams", () => setOpener("teams"),
       { role: "menuitemradio", "aria-checked": String(eventOpener() === "teams") }],
     "-",
     ...[["system", "Match Windows theme"], ["light", "Light theme"], ["dark", "Dark theme"]].map(([t, label]) =>
       [label, () => send({ type: "theme", theme: t }), { role: "menuitemradio", "aria-checked": String(state.theme === t) }]),
     "-",
     ["Check for updates…", () => send({ type: "checkUpdates" })],
-    ["About Open Calendar Companion", () => send({ type: "open", url: "https://github.com/shanselman/opencalendarcompanion" })],
+    ["About…", () => send({ type: "open", url: "https://github.com/shanselman/opencalendarcompanion" })],
   ]);
 };
 
