@@ -32,9 +32,13 @@ Each app checks GitHub for a new version a few seconds after it starts, and asks
 
 IT admins can turn off update checks by setting the `DisableUpdateCheck` DWORD to `1` under `HKLM\Software\Policies\OpenCompanion` (all users) or `HKCU\Software\Policies\OpenCompanion` (one user). **Check for updates...** then says updates are managed by the administrator.
 
+## Known issues
+
+- **Duplicate taskbar button after updating to v0.7.0+.** Pins from v0.6.0 or earlier lack the stable `AppUserModelID` added in v0.7.0, so clicking one opens a second taskbar button and the popup may not open next to it. **Fix once:** start the app, right-click the old pin and choose **Unpin from taskbar**, then right-click the running app's button and choose **Pin to taskbar**. Repeat for each pinned app (Calendar, People, Files); new pins survive folder-renaming updates.
+
 ## Features
 
-- **Pin it to the taskbar.** Clicking its taskbar button opens the calendar next to that button; click again (or click away) to tuck it away. Clicking the tray icon opens it next to the tray instead. The popup leaves room for the taskbar, including an auto-hiding taskbar. **Win+Alt+C** reopens it on the last monitor used. Each app sets a stable `AppUserModelID` so taskbar pins keep grouping after folder-renaming updates (existing path-based pins can be unpinned and re-pinned once to pick it up).
+- **Pin it to the taskbar.** Clicking its taskbar button opens the calendar next to that button; click again (or click away) to tuck it away. Clicking the tray icon opens it next to the tray instead. The popup leaves room for the taskbar, including an auto-hiding taskbar. **Win+Alt+C** reopens it on the last monitor used. Each app sets a stable `AppUserModelID` so taskbar pins keep grouping after folder-renaming updates (see [Known issues](#known-issues) if upgrading from v0.6.0 or earlier).
 - **Day view**: a color-coded timeline that uses your Outlook category colors. It shows a now line, overlapping meetings side by side, and tentative meetings hatched.
 - **Agenda view**: an upcoming list grouped by day.
 - **Show or hide all-day events** from the **...** menu. They're shown by default; hiding them also removes them from search and the week strip's busy-day dots.
