@@ -1,3 +1,6 @@
+using System.Net;
+using System.Text;
+using Companion;
 using Xunit;
 
 namespace OpenCalendarCompanion.Tests;
@@ -57,5 +60,44 @@ public class MeetingLinkTests
     public void RecognizesHttpAndHttpsLocationUrlsOnly(string? location, string? expected)
     {
         Assert.Equal(expected, OutlookRestSource.FindLocationUrl(location));
+    }
+
+    [Fact]
+    public async Task EventWithUrlLocationGetsJoinUrlAndPlainTextLocationDoesNot()
+    {
+        using var client = new HttpClient(new LocationEventsHandler());
+        var source = new OutlookRestSource(new FakeTokenProvider(), client);
+
+        var data = await source.GetAsync(DateTime.Today, DateTime.Today.AddDays(1));
+
+        Assert.Equal("https://podcast.studio/rooms/tuesday", data.Events[0].JoinUrl);
+        Assert.Null(data.Events[1].JoinUrl);
+    }
+
+    sealed class FakeTokenProvider : ITokenProvider
+    {
+        public string Host => "https://outlook.example";
+        public Task<string> GetTokenAsync(string resource = TokenResource.Outlook) => Task.FromResult("Bearer token");
+        public void Invalidate(string resource = TokenResource.Outlook) { }
+    }
+
+    sealed class LocationEventsHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var json = request.RequestUri!.AbsolutePath.EndsWith("/calendarview", StringComparison.Ordinal)
+                ? """
+                  {"value":[
+                    {"Id":"a","Subject":"Podcast","Location":{"DisplayName":"https://podcast.studio/rooms/tuesday"},
+                     "Start":{"DateTime":"2026-12-08T09:00:00"},"End":{"DateTime":"2026-12-08T10:00:00"}},
+                    {"Id":"b","Subject":"Sync","Location":{"DisplayName":"Conference room 4"},
+                     "Start":{"DateTime":"2026-12-08T11:00:00"},"End":{"DateTime":"2026-12-08T12:00:00"}}]}
+                  """
+                : """{"value":[]}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            });
+        }
     }
 }
