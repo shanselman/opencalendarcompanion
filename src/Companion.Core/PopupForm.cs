@@ -33,6 +33,7 @@ public sealed partial class PopupForm : Form
     public Func<string, JsonElement, Task>? AppMessage;
     public Action? SettingsRequested;
     public Action? AccountChanging;
+    internal ContextMenuStrip? AppOptions;
 
     public PopupForm(AppInfo app)
     {
@@ -415,6 +416,10 @@ public sealed partial class PopupForm : Form
                 break;
             case "mail": OpenUrl(MailtoUrl(Str(m, "to"), Str(m, "subject"))); break;
             case "hide": HidePopup(); break;
+            case "appOptions":
+                AppOptions?.Show(this, new Point(ClientSize.Width - LogicalToDeviceUnits(12), LogicalToDeviceUnits(40)),
+                    ToolStripDropDownDirection.BelowLeft);
+                break;
             case "dock": SetDock(Str(m, "side"), m.TryGetProperty("autoHide", out var a) && a.GetBoolean()); break;
             case "dockCompact": SetDockCompact(m.TryGetProperty("on", out var c) && c.ValueKind == JsonValueKind.True); break;
             case "peek": PeekDock(m.TryGetProperty("on", out var p) && p.ValueKind == JsonValueKind.True); break;

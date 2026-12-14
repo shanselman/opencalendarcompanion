@@ -15,7 +15,7 @@ public sealed partial class PopupForm
             var shortcut = value == null ? KeyboardShortcut.Default(app.Hotkey) :
                 value is string text ? KeyboardShortcut.Parse(text) :
                 throw new FormatException("The saved keyboard shortcut is invalid.");
-            if (!shortcuts.TrySet(shortcut)) ShowShortcutError($"Couldn't register {shortcut}. It may already be in use. Choose another shortcut from the tray menu.");
+            if (!shortcuts.TrySet(shortcut)) ShowShortcutError($"Couldn't register {shortcut}. It may already be in use. Choose another shortcut under System tray and app options.");
         }
         catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException or SecurityException)
         {

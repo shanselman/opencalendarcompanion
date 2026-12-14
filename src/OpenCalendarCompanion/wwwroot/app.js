@@ -1003,6 +1003,7 @@ $("more").onclick = (e) => {
     state.dock.side && ["Undock", () => setDock("")],
     "-",
     ["Keep open", toggleKeepOpen, { role: "menuitemcheckbox", "aria-checked": String(state.keepOpen) }],
+    host && ["System tray and app options…", () => send({ type: "appOptions" })],
     ["Show all-day events", toggleAllDay, { role: "menuitemcheckbox", "aria-checked": String(state.showAllDay) }],
     ["Show focus and break time", toggleFocusTime, { role: "menuitemcheckbox", "aria-checked": String(state.showFocusTime) }],
     state.calendars.length > 1 && ["Calendars…", () => calendarsMenu(r.right - 220, r.bottom + 4)],

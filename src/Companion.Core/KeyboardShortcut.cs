@@ -26,7 +26,7 @@ internal sealed record KeyboardShortcut(uint Modifiers, Keys Key)
             var shortcut = new KeyboardShortcut(modifiers, (Keys)key);
             if (shortcut.IsValid) return shortcut;
         }
-        throw new FormatException("The saved keyboard shortcut is invalid. Choose a new shortcut from the tray menu.");
+        throw new FormatException("The saved keyboard shortcut is invalid. Choose a new shortcut under System tray and app options.");
     }
 
     public override string ToString()

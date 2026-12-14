@@ -288,7 +288,7 @@ function render() {
     "Ignored replies": String(state.discarded)
   };
   $("stats").replaceChildren(...Object.entries(fields).flatMap(([name, value]) => [element("dt", {}, name), element("dd", {}, value)]));
-  for (const id of ["keep-open", "dock-left", "dock-right", "dock-auto", "undock", "sign-in", "switch-account", "check-updates", "hide-window"]) $(id).disabled = !host;
+  for (const id of ["keep-open", "app-options", "dock-left", "dock-right", "dock-auto", "undock", "sign-in", "switch-account", "check-updates", "hide-window"]) $(id).disabled = !host;
 }
 function showSettings(on) {
   closeMenu();
@@ -385,6 +385,7 @@ function setKeepOpen(on, notifyHost = true) {
   if (notifyHost) send({ type: "keepOpen", on: keepOpen });
 }
 $("keep-open").addEventListener("click", () => setKeepOpen(!keepOpen));
+$("app-options").addEventListener("click", () => send({ type: "appOptions" }));
 $("dock-left").addEventListener("click", () => send({ type: "dock", side: "left", autoHide: false }));
 $("dock-right").addEventListener("click", () => send({ type: "dock", side: "right", autoHide: false }));
 $("dock-auto").addEventListener("click", () => send({ type: "dock", side: "left", autoHide: true }));

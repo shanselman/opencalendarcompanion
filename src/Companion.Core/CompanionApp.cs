@@ -39,7 +39,7 @@ public static class CompanionApp
             // created by a build that predates this restriction is not merely less privileged, CurrentUserOnly
             // refuses to open it at all, which is why LocalSignal falls back before it comes to this.
             MessageBox.Show($"{app.Name} is already running in this session and this instance can't reach it.\n\n" +
-                "Quit it from the tray icon, or sign out and back in.", app.Name);
+                "Choose Exit in the running app's System tray and app options menu, or sign out and back in.", app.Name);
         }
         finally
         {
@@ -74,8 +74,15 @@ sealed class TrayContext : ApplicationContext
         var startup = new ToolStripMenuItem("Start with Windows") { Checked = IsStartupEnabled(), CheckOnClick = true };
         startup.CheckedChanged += (_, _) => SetStartup(startup.Checked);
         var menu = new ContextMenuStrip();
+        tray = new NotifyIcon { Icon = AppIcon.Get(), Text = app.Name, ContextMenuStrip = menu };
+        tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) popup?.Toggle(); };
         var open = menu.Items.Add(app.OpenLabel, null, (_, _) => popup?.ShowPopupFromTray());
-        menu.Opening += (_, _) => open.Text = $"{app.OpenLabel}\t{popup?.ShortcutLabel ?? "Starting..."}";
+        menu.Opening += (_, _) =>
+        {
+            open.Visible = menu.SourceControl == null;
+            open.Text = $"{app.OpenLabel}\t{popup?.ShortcutLabel ?? "Starting..."}";
+        };
+        menu.Items.Add(CreateTrayToggle(tray, app.Id));
         menu.Items.Add("Keyboard shortcut...", null, (_, _) => popup?.ConfigureShortcut());
         menu.Items.Add("Refresh", null, (_, _) => popup?.RequestRefresh());
         menu.Items.Add(DockMenu());
@@ -99,8 +106,6 @@ sealed class TrayContext : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
 
-        tray = new NotifyIcon { Icon = AppIcon.Get(), Text = app.Name, ContextMenuStrip = menu, Visible = true };
-        tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) popup?.Toggle(); };
         var sync = SynchronizationContext.Current!;
         ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => sync.Post(_ => popup?.ShowPopupFromLauncher(), null), null, -1, false);
         ThreadPool.RegisterWaitForSingleObject(exitSignal, (_, _) => sync.Post(_ => ExitThread(), null), null, -1, true);
@@ -115,9 +120,12 @@ sealed class TrayContext : ApplicationContext
             var env = await CoreWebView2Environment.CreateAsync(null, app.DataFolder,
                 new CoreWebView2EnvironmentOptions { AllowSingleSignOnUsingOSPrimaryAccount = true });
             tokens = new OwaTokenProvider(env, app);
-            tokens.SignInBlocked += message => tray.ShowBalloonTip(10000, app.Name, message, ToolTipIcon.Warning);
+            tokens.SignInBlocked += message =>
+            {
+                if (tray.Visible) tray.ShowBalloonTip(10000, app.Name, message, ToolTipIcon.Warning);
+            };
             await tokens.InitAsync();
-            popup = new PopupForm(app);
+            popup = new PopupForm(app) { AppOptions = tray.ContextMenuStrip };
             configure(popup, tokens);
             popup.FormClosed += (_, _) => ExitThread(); // "Close window" from the taskbar quits the app
             popup.FindTaskbarButton(showAt ?? Cursor.Position);
@@ -134,6 +142,33 @@ sealed class TrayContext : ApplicationContext
             MessageBox.Show($"{app.Name} couldn't start.\n\n" + ex.Message, app.Name);
             ExitThread();
         }
+    }
+
+    internal static ToolStripMenuItem CreateTrayToggle(NotifyIcon icon, string appId)
+    {
+        var path = $@"HKEY_CURRENT_USER\Software\{appId}";
+        const string setting = "ShowTrayIcon";
+        try { icon.Visible = Registry.GetValue(path, setting, null) is 1; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Couldn't read the system tray setting: {0}", ex.Message);
+        }
+        var item = new ToolStripMenuItem("Show system tray icon") { Checked = icon.Visible };
+        item.Click += (_, _) =>
+        {
+            var show = !icon.Visible;
+            try
+            {
+                Registry.SetValue(path, setting, show ? 1 : 0);
+                item.Checked = icon.Visible = show;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                MessageBox.Show($"Couldn't save the system tray setting.\n\n{ex.Message}", icon.Text,
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        };
+        return item;
     }
 
     ToolStripMenuItem DockMenu()
@@ -180,6 +215,7 @@ sealed class TrayContext : ApplicationContext
     protected override void ExitThreadCore()
     {
         tray.Visible = false;
+        tray.ContextMenuStrip?.Dispose();
         tray.Dispose();
         popup?.Dispose();
         tokens?.Dispose();

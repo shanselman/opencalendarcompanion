@@ -549,6 +549,13 @@ test("search failure offers an explicit retry without a request loop", async () 
   assert.ok(app.messages.length > before);
 });
 
+test("the popup opens app options without a tray icon", () => {
+  const app = calendar();
+  app.choose("more", "System tray and app options…");
+  assert.equal(app.messages.at(-1).type, "appOptions");
+  assert.equal(app.get("menu").hidden, true);
+});
+
 test("Check for updates in the three-dot menu requests an update check and closes the menu", () => {
   const app = calendar();
   app.choose("more", "Check for updates…");

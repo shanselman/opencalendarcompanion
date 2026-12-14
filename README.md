@@ -26,6 +26,8 @@ This project is an homage to that fantastic app: a small, faithful, open-source 
 2. Unzip it to a permanent, writable folder, for example `%LOCALAPPDATA%\Programs\OpenCompanion`, and run the companion executables you want. Each is one portable, self-contained file: no installer, no admin rights, no .NET install. Keep the executables together in the same folder.
 3. While each is running, right-click its taskbar button and choose **Pin to taskbar**.
 
+System tray icons are **off by default**. In Calendar, People or Files, choose **...** > **System tray and app options…** > **Show system tray icon**. The change takes effect immediately and is remembered separately for each app. The same menu gives you **Start with Windows**, **Keyboard shortcut...**, sign-in, themes, docking and **Exit** even when the icon is hidden.
+
 Files is available from source until a published release includes `OpenFilesCompanion.exe`.
 
 Each app checks GitHub for a new version a few seconds after it starts, and asks before updating. All companion exes ship in the same zip, so updating from any app updates all files in that folder; running companion apps close for the update, then the app that started it reopens. The updater checks that every required executable exists before installing, and installs the update only if its executables are signed by this app's publisher - an unsigned release, or one signed by anyone else, is refused and nothing on your PC is changed. You can also choose **Check for updates...** from the tray menu or the **...** menu. If the apps are installed in a folder they can't write to (for example Program Files on a managed PC), they don't offer updates; update them by replacing the files. When upgrading manually from Calendar v0.1.x, exit the running apps and extract the new ZIP over your existing Calendar folder to keep its pinned shortcut working.
@@ -34,7 +36,7 @@ IT admins can turn off update checks by setting the `DisableUpdateCheck` DWORD t
 
 ## Known issues
 
-- **External sign-in pages.** If your organization redirects Microsoft 365 sign-in to an unsupported provider, the companion stops instead of repeatedly opening Outlook. Use Outlook on the web, or choose **Switch account** from the tray menu. Choose **Sign in...** there to retry after your sign-in setup changes.
+- **External sign-in pages.** If your organization redirects Microsoft 365 sign-in to an unsupported provider, the companion stops instead of repeatedly opening Outlook. Use Outlook on the web, or choose **Switch account** under **System tray and app options…**. Choose **Sign in...** there to retry after your sign-in setup changes.
 - **Large calendars.** Calendar warns when more pages remain after loading 2,000 events per calendar or 1,000 calendars. Loaded results stay visible. Search covers a longer date range and can reach the limit even when the day view does not. Open Outlook for the complete results.
 - **Duplicate taskbar button after updating to v0.7.0+.** Pins from v0.6.0 or earlier lack the stable `AppUserModelID` added in v0.7.0, so clicking one opens a second taskbar button and the popup may not open next to it. **Fix once:** start the app, right-click the old pin and choose **Unpin from taskbar**, then right-click the running app's button and choose **Pin to taskbar**. Repeat for each pinned app (Calendar, People, Files); new pins survive folder-renaming updates.
 
@@ -56,7 +58,7 @@ IT admins can turn off update checks by setting the `DisableUpdateCheck` DWORD t
 - **Dock as a sidebar** on the left or right edge, always visible or auto-hidden. Drag the inner edge to resize.
 - **Dock to the top** of the screen as a horizontal bar: the controls sit on the left and the day runs left to right, with overlapping meetings stacked. Scroll with the mouse wheel; drag the bottom edge to resize. Turn on **Compact top bar** (in the ••• menu or the tray's dock menu) to shrink it to a single 48 px row; the menu, date picker and right-click actions briefly expand it and it folds back when the mouse leaves.
 - Follows the Windows light or dark theme, or pick **Light**, **Dark**, **Christmas** (with gently falling snow) or **Pride** from the tray's Theme menu (or **...** > **Theme…** in the calendar). Options to start with Windows (quietly, in the background) and to switch accounts.
-- Closing its taskbar window, or **Exit** from the tray menu, quits the app.
+- Closing its taskbar window, or **Exit** under **System tray and app options…**, quits the app.
 
 Read-only by design. Creating or editing events opens Outlook on the web by default. The **...** menu can switch this to Outlook Classic, which opens the matching appointment directly (if it can't find it, the event opens on the web instead), or to Teams when the Teams app is installed.
 
@@ -90,7 +92,7 @@ The org chart comes from Microsoft Graph using an access token obtained through 
 - **Reset search** in the title bar clears the term and all filters. Select **Diagnostics** in the footer for search statistics.
 - **Win+Alt+Shift+F** opens the Files app, avoiding the Windows Feedback Hub shortcut.
 
-Each app's tray menu has **Keyboard shortcut...** to change or disable its global shortcut. The defaults include Win to avoid interfering with AltGr typing (for example Polish AltGr+C and AltGr+Shift+C). Upgrading from a version with fixed Ctrl+Alt shortcuts uses the new defaults; explicitly saved choices are preserved. If a shortcut is already taken, the app reports the conflict instead of silently replacing a working shortcut.
+Choose **...** > **System tray and app options…** > **Keyboard shortcut...** to change or disable each app's global shortcut. The defaults include Win to avoid interfering with AltGr typing (for example Polish AltGr+C and AltGr+Shift+C). Upgrading from a version with fixed Ctrl+Alt shortcuts uses the new defaults; explicitly saved choices are preserved. If a shortcut is already taken, the app reports the conflict instead of silently replacing a working shortcut.
 
 This is search, not a Recent or Shared-by activity feed. It does not use the retired file activity APIs.
 Priority uses indexed creator/editor metadata and the same people suggestions as People Companion, not chat or meeting contents.
@@ -109,7 +111,7 @@ There's no app registration and no admin consent. It uses the same sign-in you a
 
 People and Files use the captured Microsoft Graph token for their Graph requests. Each app embeds its own HTML/CSS/JS interface.
 
-The WebView2 profile (cookies, sign-in state) is stored separately in `%LOCALAPPDATA%\OpenCalendarCompanion`, `%LOCALAPPDATA%\OpenPeopleCompanion`, or `%LOCALAPPDATA%\OpenFilesCompanion`. **Sign in...** in the tray menu brings the sign-in window back. **Switch account** clears the profile and signs in again.
+The WebView2 profile (cookies, sign-in state) is stored separately in `%LOCALAPPDATA%\OpenCalendarCompanion`, `%LOCALAPPDATA%\OpenPeopleCompanion`, or `%LOCALAPPDATA%\OpenFilesCompanion`. **Sign in...** under **System tray and app options…** brings the sign-in window back. **Switch account** clears the profile and signs in again.
 
 ### Caveats
 
@@ -169,7 +171,7 @@ dotnet run --project src\OpenFilesCompanion
 Shared code (tray, taskbar popup, sign-in, updates) lives in `src\Companion.Core`. Run the regression tests with `dotnet test OpenCalendarCompanion.slnx`.
 Run the UI tests with `node --test tests\calendar-tooltip.test.cjs tests\calendar-week-numbers.test.cjs tests\calendar-ui.test.js tests\files-ui.test.js tests\people-keep-open.test.cjs tests\people-ui.test.cjs` using [Node.js 22 or later](https://nodejs.org/). No npm packages are needed; Node.js is only required for these tests, not to build or run the apps.
 
-The popup opens when the app starts. Pass `--background` to start with only the tray icon (that's what **Start with Windows** uses). Starting the app again opens the popup of the running instance.
+The popup opens when the app starts. Pass `--background` to start quietly (that's what **Start with Windows** uses). The tray icon appears only if you enabled it. Use the pinned taskbar button, keyboard shortcut or launch the app again to open the running instance.
 
 To build the same single-file exe as a release:
 

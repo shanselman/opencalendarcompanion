@@ -241,7 +241,7 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
 
     internal sealed class SignInWaits
     {
-        internal const string Unsupported = "This account requires an unsupported login method. Use Outlook on the web or choose Switch account from the tray menu.";
+        internal const string Unsupported = "This account requires an unsupported login method. Use Outlook on the web or choose Switch account under System tray and app options.";
         readonly Dictionary<string, (TaskCompletionSource<string> Wait, long SinceSeq)> waits = [];
         bool blocked;
         public int Count => waits.Count;

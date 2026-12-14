@@ -360,7 +360,7 @@ async function show(build) {
 
 function friendly(err, what = "people") {
   const m = String(err && err.message || err);
-  if (/sign.?in/i.test(m)) return "Sign in to Outlook on the web from the tray menu to see people.";
+  if (/sign.?in/i.test(m)) return "Choose Sign in under System tray and app options to see people.";
   // The native side sends exactly one sentence written for a person, so it is the whole message; prefixing
   // it used to wrap "Couldn't reach Microsoft 365." inside "Couldn't load people. ". `what` still speaks in
   // the one case where nothing else does - a rejection with no message at all.
@@ -540,6 +540,7 @@ $("more").onclick = (e) => {
     ["Open Outlook People", () => send({ type: "open", url: "https://outlook.office.com/people/" })],
     "-",
     ["Keep open", () => setKeepOpen(!state.keepOpen), { role: "menuitemcheckbox", "aria-checked": String(state.keepOpen) }],
+    host && ["System tray and app options…", () => send({ type: "appOptions" })],
     "-",
     ["Check for updates…", () => send({ type: "checkUpdates" })],
     ["About Open People Companion", () => send({ type: "open", url: "https://github.com/shanselman/opencalendarcompanion" })],

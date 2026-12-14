@@ -21,7 +21,7 @@ public static class FriendlyError
 {
     const string Unreachable = "Couldn't reach Microsoft 365. Check your connection, then try again.";
     const string UnexpectedAnswer = "Microsoft 365 answered in a way we didn't expect. Try again in a moment.";
-    const string Fault = "Something went wrong. Try again, and if it keeps happening restart the app from the tray menu.";
+    const string Fault = "Something went wrong. Try again, and if it keeps happening restart the app.";
 
     public static string Message(Exception error) => error switch
     {

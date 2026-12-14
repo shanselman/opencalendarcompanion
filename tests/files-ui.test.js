@@ -444,6 +444,14 @@ test("browser demos cannot send native requests through another host's WebView2 
   assert.equal(ui.messages.length, 0);
 });
 
+test("app options are reachable without a tray icon and disabled outside Windows", () => {
+  const ui = app();
+  ui.get("app-options").click();
+  assert.equal(ui.messages.at(-1).type, "appOptions");
+  const demo = app(new Map(), null, "example.invalid");
+  assert.equal(demo.get("app-options").disabled, true);
+});
+
 test("Check for updates in the three-dot menu works with a host and is disabled in browser demo", () => {
   const ui = app();
   assert.equal(ui.get("check-updates").disabled, false);

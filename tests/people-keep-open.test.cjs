@@ -146,6 +146,14 @@ test("a preference save failure is reported while Keep open works for this sessi
   assert.equal(app.get("toast").textContent, "Couldn't save Keep open setting.");
 });
 
+test("the popup opens app options without a tray icon", () => {
+  const app = people();
+  app.get("more").click();
+  app.get("menu").children.find((child) => child.textContent === "System tray and app options…").click();
+  assert.equal(app.messages.at(-1).type, "appOptions");
+  assert.equal(app.get("menu").hidden, true);
+});
+
 test("Check for updates in the three-dot menu requests an update check and closes the menu", () => {
   const app = people();
   app.get("more").click();

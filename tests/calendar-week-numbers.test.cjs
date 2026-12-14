@@ -32,7 +32,7 @@ function ui(saved = new Map()) {
     setItem: (key, value) => saved.set(key, String(value)),
   };
   const context = vm.createContext({
-    Date, Intl, document, localStorage, innerWidth: 420, innerHeight: 720,
+    Date, Intl, document, localStorage, host: null, innerWidth: 420, innerHeight: 720,
     h: (tag, props, ...children) => ({
       tag, props: props || {}, children: children.flat(),
       append(...items) { this.children.push(...items); },
