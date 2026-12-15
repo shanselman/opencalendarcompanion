@@ -34,8 +34,7 @@ sealed partial class OutlookRestSource(ITokenProvider tokens, HttpClient? client
 {
     const string Select = "Subject,Start,End,Categories,IsOnlineMeeting,OnlineMeeting,OnlineMeetingUrl,ShowAs,ResponseStatus,Location,Organizer,IsAllDay,IsCancelled,Type,WebLink,IsOrganizer,BodyPreview,SeriesMasterId,Sensitivity";
 
-    // The popup asks for 42 days at a time, so paging is normal. This is only a ceiling to stop a
-    // runaway nextLink chain, not a feature limit: ~48 events a day for 42 days.
+    // Broader searches and busy calendars can require paging. This ceiling stops runaway nextLink chains.
     const int MaxEvents = 2000;
     // Calendars are asked for 100 at a time and no mailbox has thousands of them, so this is the same kind
     // of ceiling for the calendars loop, which carries the same bearer token.

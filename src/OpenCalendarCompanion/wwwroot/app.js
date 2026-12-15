@@ -64,7 +64,7 @@ if (host) {
     } else if (m.type === "shown") {
       onShown();
     } else if (m.type === "resumed") {
-      refresh(true);
+      ensure(true, true);
       state.lastTick = Date.now();
     } else if (m.type === "dock") {
       applyDock(m);
@@ -204,6 +204,7 @@ const state = {
   showFocusTime: localStorage.getItem("showFocusTime") !== "false",
   showWeekends: localStorage.getItem("showWeekends") !== "false",
   range: null,          // { start, end } currently loaded
+  verifiedRange: null,  // portion of the loaded range refreshed most recently
   events: [],
   isPartial: false,
   categories: {},
@@ -231,6 +232,7 @@ function parseEvent(e) {
 }
 
 const FRESH_FOR = 5 * 60000;
+const AGENDA_DAYS = 14;
 function canJoin(ev) {
   return !!state.loadedAt && !state.loading && state.error === null &&
     !ev.isCancelled && ev.response !== "Declined" &&
@@ -238,13 +240,35 @@ function canJoin(ev) {
     Date.now() - state.lastTick < 90000;
 }
 
-async function ensure(force = false) {
-  const need = { start: weekStart(state.selected), end: addDays(weekStart(state.selected), 15) };
-  const r = state.range;
-  const covered = r && need.start >= r.start && need.end <= r.end;
-  if (!force && covered) return;
-  const range = { start: addDays(need.start, -7), end: addDays(need.start, 35) };
-  const req = load(range.start, range.end);
+function calendarRange() {
+  const week = weekStart(state.selected);
+  const range = { start: week, end: addDays(week, 7) };
+  if (state.view === "agenda") range.end = addDays(state.selected, AGENDA_DAYS);
+
+  // Keep today's Up Next when today was inside the old prefetch window, without loading the rest of that window.
+  const today = startOfDay(new Date());
+  if (today >= addDays(week, -7) && today < addDays(week, 35)) {
+    if (today < range.start) range.start = today;
+    if (today >= range.end) range.end = addDays(today, 1);
+  }
+  return range;
+}
+
+async function ensure(force = false, preferToday = false) {
+  const range = calendarRange();
+  const covers = (outer, inner) => outer && inner.start >= outer.start && inner.end <= outer.end;
+  const covered = covers(state.range, range);
+  const today = startOfDay(new Date());
+  const day = { start: today, end: addDays(today, 1) };
+  const showingToday = covered && state.view === "day" && !state.query && sameDay(state.selected, today);
+  if (!force) {
+    const loading = state.loading;
+    if (loading ? covers(loading.range, range) || (showingToday && covers(loading.range, day) && loading.todayOnly)
+      : covered && covers(state.verifiedRange, showingToday ? day : range)) return;
+  }
+  const todayOnly = preferToday && showingToday;
+  const requested = todayOnly ? day : range;
+  const req = { range: requested, todayOnly, promise: load(requested.start, requested.end) };
   state.loading = req;
   state.refreshVersion++;
   state.search = null;
@@ -254,11 +278,19 @@ async function ensure(force = false) {
   render(false);
   const slow = setTimeout(() => { if (state.loading === req && !state.loadedAt) showStatus("Signing in to Microsoft 365…"); }, 1500);
   try {
-    const data = await req;
+    const data = await req.promise;
     if (state.loading !== req) return;
-    state.range = range;
-    state.events = data.events.map(parseEvent);
-    state.isPartial = data.isPartial;
+    const events = data.events.map(parseEvent);
+    if (todayOnly) {
+      // Other days keep their busy dots, but their old refresh version still blocks Join and Copy.
+      state.events = state.events.filter((ev) => ev.s >= day.end || ev.e <= day.start).concat(events);
+      state.isPartial ||= data.isPartial;
+    } else {
+      state.range = range;
+      state.events = events;
+      state.isPartial = data.isPartial;
+    }
+    state.verifiedRange = requested;
     state.categories = data.categories || {};
     if (Array.isArray(data.calendars) && data.calendars.length) {
       state.calendars = data.calendars;
@@ -287,7 +319,7 @@ function refresh(force) {
 function onShown() {
   if (Date.now() - state.lastShown > 10 * 60000) select(startOfDay(new Date()), false);
   state.lastShown = Date.now();
-  if (!state.loading && Date.now() - state.loadedAt > 60000) ensure(true);
+  if (!state.loading && Date.now() - state.loadedAt > 60000) ensure(true, true);
   state.lastTick = Date.now();
   render(true);
 }
@@ -668,7 +700,7 @@ function agendaList(groups, emptyText) {
 function renderAgenda(scroll) {
   $("allDay").replaceChildren();
   const groups = [];
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < AGENDA_DAYS; i++) {
     const d = addDays(state.selected, i);
     groups.push([d, eventsOn(d).sort((a, b) => b.isAllDay - a.isAllDay || a.s - b.s)]);
   }
@@ -1354,7 +1386,7 @@ $("dateHeading").onclick = () => {
 $("viewBtn").onclick = (e) => {
   if (!$("menu").hidden) { hideMenu(); return; }
   const r = e.currentTarget.getBoundingClientRect();
-  const setView = (v) => { state.view = v; localStorage.setItem("view", v); render(true); };
+  const setView = (v) => { state.view = v; localStorage.setItem("view", v); render(true); ensure(); };
   showMenu(r.left, r.bottom + 4, [["Day", () => setView("day")], ["Agenda", () => setView("agenda")]]);
 };
 $("more").onclick = () => {
@@ -1455,7 +1487,7 @@ addEventListener("resize", () => {
 setInterval(() => {
   const now = Date.now(), delayed = now - state.lastTick >= 90000;
   state.lastTick = now;
-  if (delayed || (!state.loading && now - state.loadedAt >= FRESH_FOR)) refresh(true);
+  if (delayed || (!state.loading && now - state.loadedAt >= FRESH_FOR)) ensure(true, true);
   else render();
 }, 60000);
 
@@ -1465,7 +1497,7 @@ if (state.keepOpen) send({ type: "keepOpen", on: true });
 ensure();
 
 // ---------- demo data (used when opened outside the app, e.g. for screenshots) ----------
-function demoData(start) {
+function demoData(start, end) {
   const base = startOfDay(new Date());
   const at = (d, hh, mm) => localIso(new Date(base.getFullYear(), base.getMonth(), base.getDate() + d, hh, mm));
   const ev = (d, s, e, subject, extra) => ({ id: subject + d, subject, start: at(d, ...s), end: at(d, ...e), isAllDay: false,
@@ -1494,6 +1526,7 @@ function demoData(start) {
       if (addDays(base, d).getDay() === 3) events.push(ev(d, [18, 0], [19, 30], "Kids' swimming", { calendarId: "demo-personal", location: "Community pool" }));
     }
   }
-  return { events, categories: { Green: "Preset19", Olive: "Preset21", Plum: "Preset24", Red: "Preset15", Purple: "Preset8", Orange: "Preset2" },
+  return { events: events.filter((ev) => new Date(ev.start) < end && new Date(ev.end) > start),
+    categories: { Green: "Preset19", Olive: "Preset21", Plum: "Preset24", Red: "Preset15", Purple: "Preset8", Orange: "Preset2" },
     calendars: [{ id: "demo-default", name: "Calendar", isDefault: true }, { id: "demo-personal", name: "Personal (Gmail)", color: "LightTeal", isDefault: false }] };
 }

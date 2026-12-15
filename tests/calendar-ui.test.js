@@ -379,6 +379,72 @@ test("startup avoids duplicate loads and later refreshes show verification rathe
   assert.doesNotMatch(status.textContent, /Signing in/);
 });
 
+test("Day loads the visible week on startup and only today on wake, with selected calendars", async () => {
+  const app = calendar(new Map([["extraCalendars", '["shared"]']]));
+  const loads = () => app.messages.filter((m) => m.type === "load");
+  const tomorrow = { ...event("Tomorrow's meeting", "2026-12-05T09:00:00", "2026-12-05T10:00:00"),
+    joinUrl: "https://teams.microsoft.com/l/meetup-join/tomorrow" };
+  assert.equal(loads()[0].start, "2026-11-29T00:00:00");
+  assert.equal(loads()[0].end, "2026-12-06T00:00:00");
+  await app.reply([timed, tomorrow]);
+  app.get("days").children[0].click();
+  assert.equal(loads().length, 1, "Selecting a day in the loaded week should not reload");
+  app.get("days").children[5].click();
+  app.emit({ type: "resumed" });
+  assert.equal(loads()[1].start, "2026-12-04T00:00:00");
+  assert.equal(loads()[1].end, "2026-12-05T00:00:00");
+  assert.deepEqual([...loads()[1].calendars], ["shared"]);
+  app.get("days").children[5].click();
+  assert.equal(loads().length, 2, "Today's verification is already in flight");
+  const next = { ...timed, joinUrl: "https://teams.microsoft.com/l/meetup-join/next" };
+  await app.reply([next]);
+  app.get("upNext").click();
+  assert.equal(app.messages.at(-1).url, next.joinUrl);
+  app.get("days").children[5].click();
+  assert.equal(loads().length, 2, "Returning to the verified day should not reload");
+  assert.equal(app.read("canJoin(state.events.find((ev) => ev.id === \"Tomorrow's meeting\"))"), false);
+  app.get("days").children[6].click();
+  assert.equal(loads()[2].start, "2026-11-29T00:00:00");
+  assert.match(app.get("scroller").textContent, /Tomorrow's meeting/);
+  assert.equal(findClass(app.get("scroller"), "join").attributes.disabled, true);
+  await app.reply([tomorrow]);
+  assert.equal(findClass(app.get("scroller"), "join").attributes.disabled, undefined);
+});
+
+test("switching to Agenda loads the full 14 days from the selected date", async () => {
+  const app = calendar();
+  await app.reply([timed]);
+  app.choose("viewBtn", "Agenda");
+  const request = app.messages.filter((m) => m.type === "load").at(-1);
+  assert.equal(request.start, "2026-11-29T00:00:00");
+  assert.equal(request.end, "2026-12-18T00:00:00");
+  await app.reply([event("Last agenda day", "2026-12-17T09:00:00", "2026-12-17T10:00:00")]);
+  assert.match(app.get("scroller").textContent, /Last agenda day/);
+});
+
+test("navigation preserves Up Next on nearby weeks and ignores superseded loads", async () => {
+  const app = calendar();
+  const meeting = { ...timed, joinUrl: "https://teams.microsoft.com/l/meetup-join/current" };
+  const loads = () => app.messages.filter((m) => m.type === "load");
+  await app.reply([meeting]);
+  app.get("nextWeek").click();
+  const next = loads().at(-1);
+  assert.equal(next.start, "2026-12-04T00:00:00");
+  assert.equal(next.end, "2026-12-13T00:00:00");
+  await app.reply([meeting]);
+  assert.equal(app.get("upNext").disabled, false);
+
+  app.get("nextWeek").click();
+  const pending = loads().at(-1);
+  app.get("prevWeek").click();
+  const back = loads().at(-1);
+  assert.notEqual(back.id, pending.id);
+  await app.reply([meeting], back);
+  await app.reply([], pending);
+  assert.equal(app.get("upNext").hidden, false);
+  assert.equal(app.get("upNext").disabled, false);
+});
+
 test("load failure shows an error pill with a Try again button that clears stale error on retry", async () => {
   const app = calendar();
   await app.fail("");
@@ -590,7 +656,10 @@ test("regular timer ticks refresh at the five-minute freshness boundary, not ear
   }
   app.advance(60000);
   app.tick();
-  assert.equal(app.messages.filter((m) => m.type === "load").length, 2);
+  const loads = app.messages.filter((m) => m.type === "load");
+  assert.equal(loads.length, 2);
+  assert.equal(loads[1].start, "2026-12-04T00:00:00");
+  assert.equal(loads[1].end, "2026-12-05T00:00:00");
   assert.equal(app.get("upNext").disabled, true);
 });
 
