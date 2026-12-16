@@ -675,6 +675,15 @@ function layoutColumns(items) {
   if (cluster.length) flush();
 }
 
+const agendaResponses = new Map([
+  ["Accepted", "Accepted"], ["TentativelyAccepted", "Tentatively accepted"],
+  ["NotResponded", "Not responded"], ["Declined", "Declined"],
+]);
+const agendaAvailability = new Map([
+  ["Free", "Free"], ["Tentative", "Tentative"], ["Busy", "Busy"],
+  ["Oof", "Out of office"], ["WorkingElsewhere", "Working elsewhere"],
+]);
+
 function agendaList(groups, emptyText) {
   const wrap = h("div", { class: "agenda" });
   const today = startOfDay(new Date());
@@ -684,12 +693,16 @@ function agendaList(groups, emptyText) {
     wrap.append(h("div", { class: "ag-day" + (sameDay(day, today) ? " today" : "") }, label));
     for (const ev of list) {
       const time = ev.isAllDay ? "All day" : fmtTime.format(ev.s);
+      const response = !ev.isOrganizer && agendaResponses.get(ev.response);
+      const availability = agendaAvailability.get(ev.showAs);
+      const status = [response && `Response: ${response}`, availability && `Show as: ${availability}`].filter(Boolean).join(" · ");
       wrap.append(attachTooltip(h("div", { class: ["ag-item", ...statusClasses(ev)].join(" "), role: "button", tabindex: 0, style: colorVars(ev),
         onclick: () => openEvent(ev), oncontextmenu: (e) => eventMenu(e, ev), onkeydown: (e) => { if (e.key === "Enter") openEvent(ev); } },
         h("div", { class: "ag-time" }, time, ev.isAllDay ? null : h("div", { class: "sub" }, fmtTime.format(ev.e))),
         h("div", { class: "ag-bar" }),
         h("div", { class: "ag-body" }, h("div", { class: "t" }, sensitivityIcon(ev), ev.subject),
-          details(ev).length ? h("div", { class: "sub" }, details(ev).join(" · ")) : null),
+          details(ev).length ? h("div", { class: "sub" }, details(ev).join(" · ")) : null,
+          status ? h("div", { class: "ag-status" }, status) : null),
         ev.joinUrl ? joinButton(ev) : null), ev));
     }
   }

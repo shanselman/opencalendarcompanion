@@ -422,6 +422,29 @@ test("switching to Agenda loads the full 14 days from the selected date", async 
   assert.match(app.get("scroller").textContent, /Last agenda day/);
 });
 
+test("agenda shows response and availability independently without inventing unknown statuses", async () => {
+  const app = calendar();
+  await app.reply([]);
+  app.choose("viewBtn", "Agenda");
+  const cases = [
+    ["Accepted", { response: "Accepted", showAs: "Busy" }, "Response: Accepted · Show as: Busy"],
+    ["Tentative", { response: "TentativelyAccepted", showAs: "Free" }, "Response: Tentatively accepted · Show as: Free"],
+    ["Awaiting", { response: "NotResponded", showAs: "Tentative" }, "Response: Not responded · Show as: Tentative"],
+    ["Declined", { response: "Declined", showAs: "Oof" }, "Response: Declined · Show as: Out of office"],
+    ["Organizer", { isOrganizer: true, response: "Accepted", showAs: "WorkingElsewhere" }, "Show as: Working elsewhere"],
+    ["No response", { response: "None", showAs: "Free", isAllDay: true }, "Show as: Free"],
+    ["Unknown", { response: "Unknown", showAs: "Unknown" }, null],
+    ["Missing", { response: null, showAs: null }, null],
+  ];
+  await app.reply(cases.map(([subject, extra]) => ({ ...timed, id: subject, subject, ...extra })));
+  const rows = app.get("scroller").children[0].children.filter((child) => child.className?.split(" ").includes("ag-item"));
+  for (const [subject, , expected] of cases) {
+    const row = rows.find((item) => findClass(item, "t").textContent === subject);
+    assert.ok(row, `Missing agenda item: ${subject}`);
+    assert.equal(findClass(row, "ag-status")?.textContent ?? null, expected, subject);
+  }
+});
+
 test("navigation preserves Up Next on nearby weeks and ignores superseded loads", async () => {
   const app = calendar();
   const meeting = { ...timed, joinUrl: "https://teams.microsoft.com/l/meetup-join/current" };

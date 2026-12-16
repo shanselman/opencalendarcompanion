@@ -42,7 +42,7 @@ IT admins can turn off update checks by setting the `DisableUpdateCheck` DWORD t
 
 - **Pin it to the taskbar.** Clicking its taskbar button opens the calendar next to that button; click again (or click away) to tuck it away. Clicking the tray icon opens it next to the tray instead. The popup leaves room for the taskbar, including an auto-hiding taskbar. **Win+Alt+C** reopens it on the last monitor used. Each app sets a stable `AppUserModelID` so taskbar pins keep grouping after folder-renaming updates (see [Known issues](#known-issues) if upgrading from v0.6.0 or earlier).
 - **Day view**: a color-coded timeline that uses your Outlook category colors. It shows a now line, overlapping meetings side by side, and tentative meetings hatched.
-- **Agenda view**: an upcoming list grouped by day.
+- **Agenda view**: an upcoming list grouped by day, showing each event's response and availability when available.
 - **Show or hide all-day events** in **...** > **Settings** > **Display & week**. They're shown by default; hiding them also removes them from search and the week strip's busy-day dots.
 - **Show or hide focus and break time** in **...** > **Settings** > **Display & week**. This hides the focus, break, catch-up and learning blocks that Viva Insights books on your own calendar, in any language; meetings organized by others stay visible.
 - **Show other calendars** in **...** > **Settings** > **Calendars**, such as a personal Gmail calendar shared with or subscribed to in your Microsoft 365 mailbox, family calendars, or colleagues' calendars. Each extra calendar uses its Outlook color, and the event's tooltip names its calendar. Only your main calendar is shown until you pick others; your choice is remembered.
