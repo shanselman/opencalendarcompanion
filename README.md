@@ -16,19 +16,17 @@ Calendar, the People org chart, a person's contact card, and Files. All screensh
 
 ## Why this exists
 
-The Microsoft 365 Calendar companion was one of my favorite little apps. It sat on the taskbar, opened instantly, showed my day in color, and had a Join button right where I needed it, all without loading the whole of Outlook. Microsoft is [retiring the Microsoft 365 companion apps](https://learn.microsoft.com/microsoft-365-apps/companions/companion-app-retirement) (People, Files, and Calendar), and they stop working on **December 16, 2026**.
+The Microsoft 365 Calendar companion was one of my favorite little apps. It sat on the taskbar, opened instantly, showed my day in color, and had a Join button right where I needed it, all without loading the whole of Outlook. Microsoft [retired the Microsoft 365 companion apps](https://learn.microsoft.com/microsoft-365-apps/companions/companion-app-retirement) (People, Files, and Calendar) on **December 16, 2026**; they no longer work.
 
 This project is an homage to that fantastic app: a small, faithful, open-source take on it, so the people who loved it have somewhere to go. It is made with love and appreciation for everyone who worked so hard on the Microsoft 365 companion apps. Thank you for building them.
 
 ## Install
 
-1. Download `OpenCompanion-v0.2.0-win-x64.zip` (or `win-arm64`) from [Releases](https://github.com/shanselman/opencalendarcompanion/releases/latest).
+1. Download the latest OpenCompanion zip for your PC (**win-x64** or **win-arm64**) from [Releases](https://github.com/shanselman/opencalendarcompanion/releases/latest).
 2. Unzip it to a permanent, writable folder, for example `%LOCALAPPDATA%\Programs\OpenCompanion`, and run the companion executables you want. Each is one portable, self-contained file: no installer, no admin rights, no .NET install. Keep the executables together in the same folder.
 3. While each is running, right-click its taskbar button and choose **Pin to taskbar**.
 
 System tray icons are **off by default**. In Calendar, People or Files, choose **...** > **System tray and app options…** > **Show system tray icon**. The change takes effect immediately and is remembered separately for each app. The same menu gives you **Start with Windows**, **Keyboard shortcut...**, sign-in, themes, docking and **Exit** even when the icon is hidden.
-
-Files is available from source until a published release includes `OpenFilesCompanion.exe`.
 
 Each app checks GitHub for a new version a few seconds after it starts, and asks before updating. All companion exes ship in the same zip, so updating from any app updates all files in that folder; running companion apps close for the update, then the app that started it reopens. The updater checks that every required executable exists before installing, and installs the update only if its executables are signed by this app's publisher - an unsigned release, or one signed by anyone else, is refused and nothing on your PC is changed. You can also choose **Check for updates...** from the tray menu or the **...** menu. If the apps are installed in a folder they can't write to (for example Program Files on a managed PC), they don't offer updates; update them by replacing the files. When upgrading manually from Calendar v0.1.x, exit the running apps and extract the new ZIP over your existing Calendar folder to keep its pinned shortcut working.
 
