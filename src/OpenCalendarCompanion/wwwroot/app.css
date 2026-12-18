@@ -222,16 +222,16 @@ main { position: relative; flex: 1; min-height: 0; display: flex; flex-direction
 .up-next .when { color: var(--text-2); }
 
 /* ---------- clock: follows the theme by default; the LED style is the same dark display in every theme ---------- */
-:root, .clock-panel:has(.clock.led) {
+:root {
+  --clock-bg: var(--surface); --clock-border: var(--border); --clock-meta: var(--text-2);
+  --clock-normal: var(--text); --clock-soon: #e8bc77; --clock-now: var(--now);
+}
+.clock-panel:has(.clock.led) {
   --clock-bg: #05070b; --clock-border: #1c2330; --clock-meta: #c8d0da;
   --clock-normal: #479ef5; --clock-soon: #ffb900; --clock-now: #ff4343;
 }
-/* On a light surface the dark theme's amber reads at under 2:1, so each stage has a darker light-theme shade. */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="christmas"]) {
-    --clock-bg: var(--surface); --clock-border: var(--border); --clock-meta: var(--text-2);
-    --clock-normal: #0f6cbd; --clock-soon: #8a5100; --clock-now: #c50f1f;
-  }
+  :root:not([data-theme="christmas"]) { --clock-soon: #8a5100; }
 }
 .clock-panel { position: relative; margin: 0 16px 8px; }
 .clock-panel:has(#clock[hidden]) { display: none; }
@@ -243,32 +243,29 @@ main { position: relative; flex: 1; min-height: 0; display: flex; flex-direction
 #disableClock:focus-visible { outline-color: currentColor; }
 .clock-face {
   width: 100%; display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 4px 12px 6px; border-radius: 12px; background: var(--clock-bg); color: var(--clock-color);
+  padding: 6px 12px 8px; border-radius: 8px; background: var(--clock-bg); color: var(--clock-color);
   border: 1px solid var(--clock-border); font-variant-numeric: tabular-nums;
 }
 button.clock-face:hover:not(:disabled) { background: color-mix(in srgb, var(--clock-color) 10%, var(--clock-bg)); }
 button.clock-face:disabled { cursor: default; }
 button.clock-face:disabled .clock-meta { opacity: .7; }
-.clock-digits { display: flex; white-space: nowrap; align-items: baseline; gap: 6px; line-height: 1; }
-.clock-main {
-  font-family: Bahnschrift, "Segoe UI Variable Display", "Segoe UI", sans-serif; font-stretch: condensed;
-  font-weight: 700; font-size: 56px; letter-spacing: -.01em;
-}
-.clock-unit { font-size: 15px; font-weight: 600; }
+.clock-digits { display: flex; white-space: nowrap; align-items: baseline; gap: 4px; line-height: 1.2; }
+.clock-main { font-weight: 600; font-size: 28px; }
+.clock-unit { font-size: 14px; }
 .clock-unit:empty { display: none; }
 .clock-meta { display: flex; align-items: center; gap: 8px; max-width: 100%; font-size: 12.5px; color: var(--clock-meta); white-space: nowrap; }
 .clock-time { flex: none; font-weight: 600; }
 .clock-subject { overflow: hidden; text-overflow: ellipsis; }
-.clock-join { flex: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--clock-color); }
+.clock-join { flex: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--brand); }
+.clock.led .clock-join { color: var(--clock-color); }
 .clock-join svg { width: 14px; height: 14px; }
-.clock.compact .clock-face { flex-direction: row; justify-content: center; gap: 10px; padding: 4px 30px; border-radius: 8px; }
+.clock.compact .clock-face { flex-direction: row; justify-content: center; gap: 10px; padding: 5px 30px; min-height: 32px; }
 .clock.compact.counting .clock-face { padding-left: 10px; }
-.clock.compact .clock-main { font-size: 30px; }
+.clock.compact .clock-main { font-size: 16px; }
 .clock.compact .clock-unit { font-size: 13px; opacity: .85; }
 .clock.compact .clock-meta { min-width: 0; }
 @media (max-width: 380px) {
   body:not(.dock-top) .clock.compact.counting .clock-face { flex-direction: column; gap: 2px; padding-inline: 10px; }
-  body:not(.dock-top) .clock.large .clock-main { font-size: 46px; }
 }
 /* A different animation name restarts the ten pulses when the stage changes. */
 @media (prefers-reduced-motion: no-preference) {
@@ -555,7 +552,6 @@ body.dock-top > * { min-width: 0; }
 /* A long subject must truncate inside the controls, not widen their grid column at the timeline's expense. */
 .dock-top .clock-panel, .dock-top .up-next { contain: inline-size; }
 .dock-top .clock-panel { grid-area: clock; margin: 2px 8px 2px 16px; }
-.dock-top .clock.compact .clock-main { font-size: 24px; }
 .dock-top .clock.compact .clock-meta { gap: 5px; }
 .dock-top .week { grid-area: week; border-bottom: 0; padding: 0 4px 4px; }
 .dock-top .day { gap: 1px; padding: 0; }

@@ -1211,12 +1211,18 @@ test("clock color and time hints update in place, including the hidden clock's L
   assert.match(app.get("settingsView").textContent, /SoonFrom 9 min to go · Custom color/);
 });
 
-test("the clock and meeting highlights start on, and closing the panel remembers the choice", async () => {
+test("the clock leaves Up Next visible until enabled and remembers closing the panel", async () => {
   const app = calendar();
   const next = { ...nine, start: "2026-12-04T08:04:00", joinUrl: "https://teams.microsoft.com/l/meetup-join/demo" };
   await app.reply([next]);
+  assert.equal(app.get("clock").hidden, true);
+  assert.equal(app.read("clockTimer"), 0);
+  assert.equal(app.get("upNext").hidden, false);
+  app.clickSetting("clock", "clock-on");
+  app.findSetting("back").click();
   assert.equal(app.get("clock").hidden, false);
-  assert.match(app.get("clock").className, /stage-soon.*flash/);
+  assert.match(app.get("clock").className, /stage-soon/);
+  assert.doesNotMatch(app.get("clock").className, /flash/);
   assert.equal(app.get("upNext").hidden, true);
 
   app.get("disableClock").click();
@@ -1254,7 +1260,7 @@ test("closing the clock preserves custom settings and respects earlier off choic
 });
 
 test("a failed close keeps the clock running and reports the save failure", async () => {
-  const app = calendar(new Map(), new Error("quota"));
+  const app = calendar(clockOn(), new Error("quota"));
   await app.reply([]);
   app.get("disableClock").click();
   assert.equal(app.get("clock").hidden, false);
@@ -1263,7 +1269,7 @@ test("a failed close keeps the clock running and reports the save failure", asyn
 });
 
 test("the clock counts down to the next accepted meeting, changing stage and hiding Up Next", async () => {
-  const app = await withClock([nine]);
+  const app = await withClock([nine], { soonFlash: true, nowFlash: true });
   assert.match(clockText(app), /^0?8:00$/);
   assert.equal(app.get("upNext").hidden, false);
 
@@ -1618,7 +1624,7 @@ test("an upcoming countdown replaces a running meeting at its exact entry time",
 });
 
 test("an unverified countdown cannot join during refresh, after failure, or after removal", async () => {
-  const app = calendar();
+  const app = calendar(clockOn());
   const next = { ...nine, start: "2026-12-04T08:03:00", joinUrl: "https://teams.microsoft.com/l/meetup-join/demo" };
   await app.reply([next]);
   const face = app.get("clock").querySelector("button");

@@ -196,11 +196,11 @@ function readJson(key, fallback) {
 const CLOCK_STAGES = { normal: "Normal", soon: "Soon", now: "Now" };
 const CLOCK_STAGE_DEFAULTS = {
   normalColor: "", normalFlash: false,
-  soonAt: 5, soonColor: "", soonFlash: true,
-  nowAt: 1, nowColor: "", nowFlash: true,
+  soonAt: 5, soonColor: "", soonFlash: false,
+  nowAt: 1, nowColor: "", nowFlash: false,
 };
 const CLOCK_DEFAULTS = {
-  on: true, hours: "system", seconds: false, size: "compact", display: "theme",
+  on: false, hours: "system", seconds: false, size: "compact", display: "theme",
   include: "organizer", before: 10, after: "since", afterMinutes: 5, countdownSeconds: false,
   ...CLOCK_STAGE_DEFAULTS,
 };
