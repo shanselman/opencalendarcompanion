@@ -8,6 +8,21 @@ namespace OpenCalendarCompanion.Tests;
 public class CategoryTests
 {
     [Fact]
+    public async Task ReportsTheMailboxBeforeFetchingEvents()
+    {
+        var handler = new FakeOutlookHandler();
+        using var client = new HttpClient(handler);
+        var source = new OutlookRestSource(new FakeTokenProvider(), client);
+        string? mailbox = null;
+        await source.GetViewAsync(DateTime.Today, DateTime.Today.AddDays(7), [], calendars =>
+        {
+            Assert.DoesNotContain(handler.Paths, p => p.EndsWith("/calendarview"));
+            mailbox = calendars.Single(c => c.IsDefault).Id;
+        });
+        Assert.Equal("default", mailbox);
+    }
+
+    [Fact]
     public async Task ReloadsCategoriesAfterAccountChanges()
     {
         var tokens = new FakeTokenProvider();

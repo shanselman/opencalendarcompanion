@@ -6,7 +6,7 @@ const { join } = require("node:path");
 const { test } = require("node:test");
 const { createContext, runInContext } = require("node:vm");
 const root = join(__dirname, "..", "src", "OpenFilesCompanion", "wwwroot");
-const source = readFileSync(join(root, "app.js"), "utf8");
+const source = readFileSync(join(root, "..", "..", "Companion.Core", "menu.js"), "utf8") + "\n" + readFileSync(join(root, "app.js"), "utf8");
 const html = readFileSync(join(root, "index.html"), "utf8");
 
 class Element {
@@ -22,7 +22,7 @@ class Element {
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, handler) { this.listeners[name] = handler; }
   contains(target) { return this === target || this.children.some(c => c instanceof Element && c.contains(target)); }
-  focus() {}
+  focus() { this.focused = true; }
   click() { return this.listeners.click?.({ target: this, preventDefault() {} }); }
 }
 function app(storage = new Map(), saveError = null, hostname = "app.openfilescompanion") {
@@ -36,9 +36,13 @@ function app(storage = new Map(), saveError = null, hostname = "app.openfilescom
   const context = createContext({
     document: {
       getElementById: id => elements.get(id), createElement: tag => new Element(tag),
-      addEventListener: (type, handler) => { events[type] = handler; }
+      createElementNS: (_, tag) => new Element(tag),
+      addEventListener: (type, handler) => {
+        const previous = events[type];
+        events[type] = e => { previous?.(e); handler(e); };
+      }
     },
-    window: { chrome: { webview: {
+    window: { addEventListener() {}, chrome: { webview: {
       postMessage: m => messages.push(m), addEventListener: (_, handler) => { receive = handler; }
     } } },
     location: { protocol: "https:", hostname, search: "" }, URLSearchParams, console,
@@ -56,6 +60,7 @@ function app(storage = new Map(), saveError = null, hostname = "app.openfilescom
   };
   return {
     get, events, messages, storage, flush,
+    command: label => get("menu").children.find(item => item.textContent === label),
     read: expression => runInContext(expression, context),
     emit: m => receive({ data: m }),
     search: query => {
@@ -168,13 +173,41 @@ test("menu closes on outside click and Escape without hiding the popup first", (
   const ui = app();
   ui.get("menu-toggle").click();
   assert.equal(ui.get("menu").hidden, false);
-  ui.events.click({ target: ui.get("query") });
+  ui.events.mousedown({ target: ui.get("query") });
   assert.equal(ui.get("menu").hidden, true);
   assert.equal(ui.get("menu-toggle").attributes["aria-expanded"], "false");
   ui.get("menu-toggle").click();
-  ui.events.keydown({ key: "Escape" });
+  ui.events.keydown({ key: "Escape", preventDefault() {} });
   assert.equal(ui.get("menu").hidden, true);
   assert.equal(ui.messages.some(m => m.type === "hide"), false);
+});
+
+test("moving focus from More to Search dismisses the menu", () => {
+  const ui = app();
+  ui.get("menu-toggle").click();
+  ui.events.focusin({ target: ui.command("Settings") });
+  assert.equal(ui.get("menu").hidden, false);
+  ui.events.focusin({ target: ui.get("query") });
+  assert.equal(ui.get("menu").hidden, true);
+  assert.equal(ui.get("menu-toggle").attributes["aria-expanded"], "false");
+});
+
+test("Settings restores scroll only when the same search results are still displayed", async () => {
+  const ui = app();
+  ui.search("plan");
+  await ui.reply(page());
+  const list = ui.get("scroller");
+  list.scrollTop = 700;
+  ui.emit({ type: "settings" });
+  list.scrollTop = 0;
+  ui.events.keydown({ key: "Escape" });
+  assert.equal(list.scrollTop, 700);
+
+  ui.emit({ type: "settings" });
+  ui.get("search-default").listeners.change({ target: { value: "all" } });
+  await ui.reply(page());
+  ui.events.keydown({ key: "Escape" });
+  assert.equal(list.scrollTop, 0);
 });
 
 test("diagnostics opens only on activation and closes on a second click, outside click, or Escape", () => {
@@ -281,7 +314,7 @@ test("Settings owns the saved default while each file keeps one-click overrides"
   ui.get("preference").value = "web";
   ui.get("preference").listeners.change({ target: ui.get("preference") });
   assert.equal(ui.storage.get("filesOpenDefault"), "web");
-  ui.get("back").click();
+  ui.get("settings-view").children[0].children[0].click();
   assert.equal(ui.get("search-footer").hidden, false);
   ui.search("*"); await ui.reply(page());
   head(ui).children[1].children[0].click();
@@ -446,31 +479,47 @@ test("browser demos cannot send native requests through another host's WebView2 
 
 test("app options are reachable without a tray icon and disabled outside Windows", () => {
   const ui = app();
-  ui.get("app-options").click();
+  ui.command("System tray and app options…").click();
   assert.equal(ui.messages.at(-1).type, "appOptions");
   const demo = app(new Map(), null, "example.invalid");
-  assert.equal(demo.get("app-options").disabled, true);
+  assert.equal(demo.command("System tray and app options…").disabled, true);
 });
 
 test("Check for updates in the three-dot menu works with a host and is disabled in browser demo", () => {
   const ui = app();
-  assert.equal(ui.get("check-updates").disabled, false);
-  ui.get("check-updates").click();
+  assert.equal(ui.command("Check for updates…").disabled, false);
+  ui.command("Check for updates…").click();
   assert.equal(ui.messages.at(-1).type, "checkUpdates");
 
   const demo = app(new Map(), null, "example.invalid");
-  assert.equal(demo.get("check-updates").disabled, true);
-  demo.get("check-updates").click();
+  assert.equal(demo.command("Check for updates…").disabled, true);
+  demo.command("Check for updates…").click();
   assert.equal(demo.messages.length, 0);
 });
 
-test("host keepOpenChanged updates the menu label without echoing back, and next click turns it off", () => {
+test("host keepOpenChanged updates the switch without echoing back, and next click turns it off", () => {
   const ui = app();
   const initialCount = ui.messages.length;
   ui.emit({ type: "keepOpenChanged", on: true });
-  assert.equal(ui.get("keep-open").textContent, "Stop keeping open");
+  assert.equal(ui.command("Keep open").attributes["aria-checked"], "true");
   assert.equal(ui.messages.length, initialCount);
-  ui.get("keep-open").click();
-  assert.equal(ui.get("keep-open").textContent, "Keep open");
+  ui.command("Keep open").click();
+  assert.equal(ui.command("Keep open").attributes["aria-checked"], "false");
   assert.deepEqual({ ...ui.messages.at(-1) }, { type: "keepOpen", on: false });
+});
+
+test("Docking uses the current side for auto-hide and Escape returns to More", () => {
+  const ui = app();
+  ui.get("menu-toggle").click();
+  ui.command("DockingPopup").click();
+  assert.equal(ui.command("Auto-hide at edge").hidden, true);
+  ui.command("Dock right").click();
+  assert.deepEqual({ ...ui.messages.at(-1) }, { type: "dock", side: "right", autoHide: false });
+  ui.emit({ type: "dock", side: "right", autoHide: false });
+  assert.equal(ui.command("Auto-hide at edge").hidden, false);
+  ui.command("Auto-hide at edge").click();
+  assert.deepEqual({ ...ui.messages.at(-1) }, { type: "dock", side: "right", autoHide: true });
+  ui.events.keydown({ key: "Escape", preventDefault() {} });
+  assert.equal(ui.get("menu").hidden, false);
+  assert.equal(ui.command("Settings").hidden, false);
 });

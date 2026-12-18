@@ -38,6 +38,7 @@
   <ItemGroup>
     <!-- The UI is embedded so the exe has no loose files; see PopupForm.ServeEmbedded. -->
     <EmbeddedResource Include="wwwroot\**\*" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Companion.Core\menu.js;..\Companion.Core\menu.css" LogicalName="wwwroot/Companion.Core/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

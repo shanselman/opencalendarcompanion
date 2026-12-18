@@ -8,19 +8,20 @@ let nextId = 1;
 
 function send(msg) { if (host) host.postMessage(msg); }
 
-function load(start, end) {
-  if (demo) return Promise.resolve(demoData(start, end));
+function load(start, end, purpose, snapshot) {
   const id = nextId++;
+  if (demo) return Promise.resolve(demoData(start, end));
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       pending.delete(id);
       reject(new Error("Calendar refresh timed out."));
     }, 60000);
     pending.set(id, {
+      snapshot,
       resolve: (data) => { clearTimeout(timeout); resolve(data); },
       reject: (error) => { clearTimeout(timeout); reject(error); },
     });
-    send({ type: "load", id, start: localIso(start), end: localIso(end), calendars: [...state.extraCalendars] });
+    send({ type: "load", id, purpose, start: localIso(start), end: localIso(end), calendars: [...state.extraCalendars] });
   });
 }
 
@@ -54,12 +55,24 @@ function applyTheme(theme) {
 if (host) {
   host.addEventListener("message", (e) => {
     const m = e.data;
-    if (m.type === "data" || m.type === "error") {
+    if (m.type === "snapshot") {
+      pending.get(m.id)?.snapshot?.(m);
+    } else if (m.type === "data" || m.type === "error") {
+      // A denial can arrive after the UI timeout, from this view or its search.
+      if (m.accessDenied && m.id >= state.refreshVersion) return accessDenied(m);
       const p = pending.get(m.id);
       if (!p) return;
       pending.delete(m.id);
       m.type === "data" ? p.resolve(m) : p.reject(Object.assign(new Error(m.message), { userFacing: m.userFacing }));
+    } else if (m.type === "accountReset") {
+      resetAccount();
+    } else if (m.type === "accountSwitchFailed") {
+      state.accountSwitch = "failed";
+      state.error = "Couldn't switch accounts.";
+      showStatus(state.error, true);
+      render(false);
     } else if (m.type === "refresh") {
+      if (m.accountSwitched) state.accountSwitch = null;
       refresh(true);
     } else if (m.type === "shown") {
       onShown();
@@ -268,7 +281,9 @@ const state = {
   calendars: [],        // every calendar in the mailbox, from the last load
   extraCalendars: new Set(readJson("extraCalendars", [])), // ids of non-default calendars to show
   loadedAt: 0,
-  refreshVersion: 0,
+  snapshot: null,
+  accountSwitch: null,
+  refreshVersion: 0,   // request ID of the current view; its searches follow it
   lastTick: Date.now(),
   loading: null,
   error: null,
@@ -285,13 +300,60 @@ const state = {
 };
 
 function parseEvent(e) {
-  return { ...e, s: new Date(e.start), e: new Date(e.end), verifiedAt: Date.now(), version: state.refreshVersion };
+  return { ...e, s: new Date(e.start), e: new Date(e.end), hasJoin: !!e.joinUrl, verifiedAt: Date.now(), version: state.refreshVersion };
+}
+
+function clearCalendar() {
+  state.clockWindow = null;
+  state.range = state.verifiedRange = state.snapshot = null;
+  state.loadedAt = 0;
+  state.isPartial = false;
+  state.events = [];
+  state.categories = {};
+  state.calendars = [];
+  state.search = null;
+  state.loading = null;
+  state.refreshVersion = nextId;
+  for (const p of pending.values()) p.reject(new Error("Calendar cleared."));
+  pending.clear();
+  clearTimeout(searchTimer);
+  $("search").value = state.query = "";
+  hideMenu();
+  if (state.settingsOpen) renderSettings();
+}
+
+function resetAccount() {
+  state.accountSwitch = "pending";
+  state.error = null;
+  state.extraCalendars.clear();
+  clearCalendar();
+  showStatus("Signing in to Microsoft 365…");
+  render(true);
+}
+
+function accessDenied(err) {
+  clearCalendar();
+  state.error = err.message;
+  showStatus("Couldn't load your calendar.", true);
+  render(false);
+}
+
+function showLoadingStatus() {
+  if (state.snapshot) {
+    const saved = state.snapshot.savedAt;
+    const date = sameDay(saved, new Date()) ? "" : `${saved.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, `;
+    showStatus(`Refreshing · Updated ${date}${fmtTime.format(saved)}`);
+  } else {
+    showStatus(state.loadedAt ? "Refreshing calendar; Join is disabled until verified." : "Loading calendar…");
+  }
 }
 
 const FRESH_FOR = 5 * 60000;
 const AGENDA_DAYS = 14;
+const covers = (outer, inner) => outer && inner.start >= outer.start && inner.end <= outer.end;
+const dayScrollAxis = () => state.dock.side === "top" ? "scrollLeft" : "scrollTop";
 function canJoin(ev) {
-  return !!state.loadedAt && !state.loading && state.error === null &&
+  return !!ev.joinUrl && !!state.loadedAt && !state.loading && state.error === null &&
     !ev.isCancelled && ev.response !== "Declined" &&
     ev.version === state.refreshVersion && Date.now() - ev.verifiedAt < FRESH_FOR &&
     Date.now() - state.lastTick < 90000;
@@ -312,8 +374,8 @@ function calendarRange() {
 }
 
 async function ensure(force = false, preferToday = false) {
+  if (state.accountSwitch) return;
   const range = calendarRange();
-  const covers = (outer, inner) => outer && inner.start >= outer.start && inner.end <= outer.end;
   const covered = covers(state.range, range);
   const today = startOfDay(new Date());
   const day = { start: today, end: addDays(today, 1) };
@@ -325,19 +387,40 @@ async function ensure(force = false, preferToday = false) {
   }
   const todayOnly = preferToday && showingToday;
   const requested = todayOnly ? day : range;
-  const req = { range: requested, todayOnly, promise: load(requested.start, requested.end) };
+  const req = { range: requested, todayOnly };
   state.loading = req;
-  state.refreshVersion++;
+  state.refreshVersion = nextId;
   state.search = null;
   state.error = null;
   hideMenu();
-  showStatus(state.loadedAt ? "Refreshing calendar; Join is disabled until verified." : null);
-  render(false);
-  const slow = setTimeout(() => { if (state.loading === req && !state.loadedAt) showStatus("Signing in to Microsoft 365…"); }, 1500);
+  const slow = setTimeout(() => {
+    if (state.loading === req && !state.loadedAt && !state.snapshot) showStatus("Signing in to Microsoft 365…");
+  }, 1500);
+  const startup = !state.loadedAt && !state.snapshot && sameDay(state.selected, today);
+  const purpose = startup ? "startup" : todayOnly ? "today" : "view";
+  let firstRender = false;
   try {
-    const data = await req.promise;
+    const promise = load(requested.start, requested.end, purpose, (saved) => {
+      if (!startup || state.loading !== req) return;
+      // Only live responses get a verification version or count as covering a range.
+      state.events = saved.events.map((e) => ({ ...e, s: new Date(e.start), e: new Date(e.end) }));
+      state.snapshot = { start: new Date(saved.start), end: new Date(saved.end), savedAt: new Date(saved.savedAt) };
+      state.categories = saved.categories;
+      state.calendars = saved.calendars;
+      if (state.settingsOpen) renderSettings();
+      showLoadingStatus();
+      render(true);
+    });
+    showLoadingStatus();
+    render(false);
+    const data = await promise;
     if (state.loading !== req) return;
     const events = data.events.map(parseEvent);
+    firstRender = !covered;
+    if (state.snapshot) {
+      const untouched = state.snapshot.emptyScroll === $("scroller")[dayScrollAxis()];
+      firstRender = !state.query && (state.view === "day" || state.mini) && (!savedDay() || untouched);
+    }
     if (todayOnly) {
       // Other days keep their busy dots, but their old refresh version still blocks Join and Copy.
       state.events = state.events.filter((ev) => ev.s >= day.end || ev.e <= day.start).concat(events);
@@ -353,22 +436,29 @@ async function ensure(force = false, preferToday = false) {
     state.categories = data.categories || {};
     if (Array.isArray(data.calendars) && data.calendars.length) {
       state.calendars = data.calendars;
+      if (!data.isPartial && !data.failedCalendars?.length && data.calendars.some(c => c.isDefault)) {
+        const available = new Set(data.calendars.filter(c => !c.isDefault).map(c => c.id));
+        const selected = new Set([...state.extraCalendars].filter(id => available.has(id)));
+        if (selected.size !== state.extraCalendars.size) saveCalendarSelection(selected);
+      }
       if (state.calendars.length <= 1) state.expandedSettings.delete("calendars");
       if (state.settingsOpen) renderSettings();
     }
     state.loadedAt = Date.now();
+    state.snapshot = null;
     const failed = data.failedCalendars || [];
     if (failed.length) toast(`Couldn't load ${failed.join(", ")}.`);
   } catch (err) {
     if (state.loading !== req) return;
     state.error = err.message;
-    const message = err.userFacing ? err.message : state.loadedAt ? "Couldn't refresh." : "Couldn't load your calendar.";
-    showStatus(message + (state.loadedAt ? " Saved events may be out of date; Join is disabled." : ""), true);
+    const hasEvents = state.loadedAt || state.snapshot;
+    const message = err.userFacing ? err.message : hasEvents ? "Couldn't refresh." : "Couldn't load your calendar.";
+    showStatus(message + (hasEvents ? " Saved events may be out of date; Join is disabled." : ""), true);
   } finally {
     clearTimeout(slow);
     if (state.loading === req) state.loading = null;
   }
-  render(!covered); // first data for this range: scroll to the right place now that events exist
+  render(firstRender);
 }
 
 function refresh(force) {
@@ -391,7 +481,8 @@ function showStatus(text, retry, busy = !retry) {
   el.title = retry ? state.error || text : text;
   if (busy) el.append(h("span", { class: "status-spinner", "aria-hidden": "true" }));
   el.append(h("span", { class: "status-text" }, text));
-  if (retry) el.append(" ", h("button", { type: "button", class: "status-action", onclick: () => ensure(true) }, "Try again"));
+  if (retry) el.append(" ", h("button", { type: "button", class: "status-action",
+    onclick: () => state.accountSwitch === "failed" ? send({ type: "retrySwitchAccount" }) : ensure(true) }, "Try again"));
   el.hidden = false;
 }
 
@@ -439,12 +530,7 @@ function toggleWeekends() {
   if (state.settingsOpen) renderSettings();
 }
 
-// Viva Insights books focus, break, catch-up and learning time on your own calendar. Their subjects are
-// localized, but the body starts with the (untranslated) product name, so match on that instead.
-function isInsightsBlock(ev) {
-  return !!ev.isOrganizer && !ev.joinUrl && /\bViva Insights\b/.test(String(ev.preview || "").slice(0, 120));
-}
-function isEventVisible(ev) { return (state.showAllDay || !ev.isAllDay) && (state.showFocusTime || !isInsightsBlock(ev)); }
+function isEventVisible(ev) { return (state.showAllDay || !ev.isAllDay) && (state.showFocusTime || !ev.isInsightsBlock); }
 
 function eventsOn(day, list = state.events) {
   const s = startOfDay(day), e = addDays(s, 1);
@@ -468,15 +554,30 @@ function updateSnow() {
 }
 
 // ---------- rendering ----------
+function savedDay() {
+  return covers(state.snapshot, { start: state.selected, end: addDays(state.selected, 1) });
+}
+
 function render(scroll) {
   hideTooltip();
-  if (!state.loading && state.error === null) {
+  if (!state.loading && !state.accountSwitch && state.error === null) {
     const partial = state.query ? state.search?.isPartial : state.isPartial;
     showStatus(partial ? "Some results are missing. Open Outlook to see the full calendar." : null, false, false);
   }
   renderHeader();
   renderWeek();
-  if (state.query) renderSearch();
+  const unsavedDay = state.snapshot && (state.view === "day" || state.mini) && !savedDay();
+  if (state.accountSwitch === "failed") {
+    $("scroller").replaceChildren();
+  } else if (state.accountSwitch || (!state.query && state.loading && !state.loadedAt && (!state.snapshot || unsavedDay))) {
+    $("allDay").replaceChildren();
+    $("scroller").replaceChildren(h("div", { class: "calendar-skeleton", "aria-hidden": "true" },
+      h("div"), h("div"), h("div")));
+  } else if (state.query) renderSearch();
+  else if (unsavedDay) {
+    $("allDay").replaceChildren();
+    $("scroller").replaceChildren(h("div", { class: "empty" }, "This date was not saved."));
+  }
   else if (state.view === "agenda" && !state.mini) renderAgenda(scroll);
   else renderDay(scroll);
   renderClock();
@@ -597,7 +698,7 @@ function renderDay(scroll) {
       body = [h("span", { class: (height >= 90 ? "wrap" : "line") + " t first" }, sensitivityIcon(ev), ev.subject),
         ...extra.map((x) => h("span", { class: "line sub" }, x))];
     }
-    if (ev.joinUrl && height >= 18) {
+    if (ev.hasJoin && height >= 18) {
       const iconOnly = pxWidth < 220;
       cls.push("has-join");
       if (iconOnly) body[0].classList.add("icon-pad");
@@ -618,14 +719,15 @@ function renderDay(scroll) {
     grid.append(h("div", { class: "now-line", style: { top: wallMin(now) / 60 * hourPx + "px" } }));
   }
 
-  const scroller = $("scroller");
-  const prevScroll = scroller.scrollTop;
+  showDayGrid(grid, items, day, hourPx, scroll);
+}
+
+function showDayGrid(grid, items, day, hourPx, scroll) {
+  const scroller = $("scroller"), axis = dayScrollAxis();
+  const position = scroll ? Math.max(0, initialHour(items, day)) * hourPx : scroller[axis];
   scroller.replaceChildren(grid);
-  if (scroll) {
-    scroller.scrollTop = Math.max(0, initialHour(items, day)) * hourPx;
-  } else {
-    scroller.scrollTop = prevScroll;
-  }
+  scroller[axis] = position;
+  if (scroll && state.snapshot) state.snapshot.emptyScroll = items.length ? null : scroller[axis];
 }
 
 // The hour to scroll to when a day opens.
@@ -678,7 +780,7 @@ function renderTimeline(day, timed, wallMin, scroll) {
       body = [h("span", { class: (height >= 70 ? "wrap" : "line") + " t first" }, ev.subject),
         extra.length ? h("span", { class: "line sub" }, extra.join(" · ")) : null];
     }
-    if (ev.joinUrl && height >= 18 && width >= 60) {
+    if (ev.hasJoin && height >= 18 && width >= 60) {
       const iconOnly = width < 200;
       cls.push("has-join");
       if (iconOnly) body[0].classList.add("icon-pad");
@@ -701,9 +803,7 @@ function renderTimeline(day, timed, wallMin, scroll) {
   const now = new Date();
   if (sameDay(now, day)) grid.append(h("div", { class: "now-line", style: { left: wallMin(now) / 60 * hourPx + "px" } }));
 
-  const prevScroll = scroller.scrollLeft;
-  scroller.replaceChildren(grid);
-  scroller.scrollLeft = scroll ? Math.max(0, initialHour(items, day)) * hourPx : prevScroll;
+  showDayGrid(grid, items, day, hourPx, scroll);
 }
 
 // Packs overlapping events into columns; each event then widens to the right while there's room.
@@ -763,10 +863,10 @@ function agendaList(groups, emptyText) {
         h("div", { class: "ag-body" }, h("div", { class: "t" }, sensitivityIcon(ev), ev.subject),
           details(ev).length ? h("div", { class: "sub" }, details(ev).join(" · ")) : null,
           status ? h("div", { class: "ag-status" }, status) : null),
-        ev.joinUrl ? joinButton(ev) : null), ev));
+        ev.hasJoin ? joinButton(ev) : null), ev));
     }
   }
-  if (!wrap.children.length) wrap.append(h("div", { class: "empty" }, emptyText));
+  if (!wrap.children.length && emptyText) wrap.append(h("div", { class: "empty" }, emptyText));
   return wrap;
 }
 
@@ -778,7 +878,13 @@ function renderAgenda(scroll) {
     groups.push([d, eventsOn(d).sort((a, b) => b.isAllDay - a.isAllDay || a.s - b.s)]);
   }
   const scroller = $("scroller"), prev = scroller.scrollTop;
-  scroller.replaceChildren(agendaList(groups, "Nothing scheduled yet"));
+  const incomplete = state.snapshot && !covers(state.snapshot, { start: state.selected, end: addDays(state.selected, AGENDA_DAYS) });
+  const list = agendaList(groups, incomplete || (!state.snapshot && !state.loadedAt) ? null : "Nothing scheduled yet");
+  if (incomplete) {
+    const first = fmtAgendaDay.format(state.snapshot.start), last = fmtAgendaDay.format(addDays(state.snapshot.end, -1));
+    list.append(h("div", { class: "empty" }, `Dates outside ${first} to ${last} were not saved.`));
+  }
+  scroller.replaceChildren(list);
   scroller.scrollTop = scroll ? 0 : prev;
 }
 
@@ -789,7 +895,7 @@ async function renderSearch() {
     const search = state.search = { events: null };
     const version = state.refreshVersion;
     try {
-      const data = await load(addDays(today, -30), addDays(today, 90));
+      const data = await load(addDays(today, -30), addDays(today, 90), "search");
       if (state.search !== search) return;
       search.events = data.events.map((e) => ({ ...parseEvent(e), version }));
       search.isPartial = data.isPartial;
@@ -841,9 +947,9 @@ function renderUpNext() {
   el.replaceChildren(h("span", { class: "label" }, started ? "Now" : "Up next"),
     h("span", { class: "subject" }, ev.subject),
     ...(started ? [] : [h("span", { class: "when" }, `Starts in ${duration(ev.s - new Date())}`)]));
-  el.onclick = () => (ev.joinUrl ? join(ev) : openEvent(ev));
-  el.disabled = ev.joinUrl ? !canJoin(ev) : !eventOpener(ev);
-  el.setAttribute("aria-label", `${ev.joinUrl ? "Join" : "Open"} ${ev.subject}`);
+  el.onclick = () => (ev.hasJoin ? join(ev) : openEvent(ev));
+  el.disabled = !ev.verifiedAt || (ev.hasJoin ? !canJoin(ev) : !eventOpener(ev));
+  el.setAttribute("aria-label", `${ev.hasJoin ? "Join" : "Open"} ${ev.subject}`);
   attachTooltip(el, ev);
   el.hidden = false;
 }
@@ -851,7 +957,7 @@ function renderUpNext() {
 // ---------- clock & meeting countdown ----------
 // Count only accepted meetings and the additional groups chosen in Settings.
 function countsForClock(ev, include) {
-  if (ev.isAllDay || ev.isCancelled || ev.response === "Declined" || ev.showAs === "Free" || isInsightsBlock(ev)) return false;
+  if (ev.isAllDay || ev.isCancelled || ev.response === "Declined" || ev.showAs === "Free" || ev.isInsightsBlock) return false;
   if (ev.isOrganizer) return include !== "accepted";
   if (ev.response === "Accepted") return true;
   return include === "tentative" &&
@@ -871,7 +977,7 @@ async function loadClockDay(day, version) {
   const request = { ...day, version, events: keep ? previous.events : [] };
   state.clockWindow = request;
   try {
-    const data = await load(day.start, day.end);
+    const data = await load(day.start, day.end, "today");
     if (state.clockWindow !== request || state.refreshVersion !== version) return;
     request.events = data.events.map(parseEvent);
     // Keep verified meetings usable and warn once until a complete refresh succeeds.
@@ -1171,6 +1277,7 @@ function eventOpener(ev) {
   return state.opener;
 }
 function openEvent(ev) {
+  if (!ev.verifiedAt) { toast("Refresh your calendar before opening this event."); return; }
   const opener = eventOpener(ev);
   if (!opener) { toast("No link is available for this event."); return; }
   send({ type: "openEvent", opener, id: ev.id, subject: ev.subject, start: ev.start, end: ev.end, isAllDay: ev.isAllDay, webLink: eventLink(ev) });
@@ -1216,12 +1323,20 @@ function toggleFocusTime() {
   if (state.settingsOpen) renderSettings();
 }
 
+function saveCalendarSelection(next) {
+  try { localStorage.setItem("extraCalendars", JSON.stringify([...next])); }
+  catch (err) { console.error(err); toast("Couldn't save calendar selection."); return false; }
+  state.extraCalendars = next;
+  return true;
+}
 function toggleCalendar(id) {
   const next = new Set(state.extraCalendars);
   next.has(id) ? next.delete(id) : next.add(id);
-  try { localStorage.setItem("extraCalendars", JSON.stringify([...next])); }
-  catch (err) { console.error(err); toast("Couldn't save calendar selection."); return; }
-  state.extraCalendars = next;
+  if (!saveCalendarSelection(next)) return;
+  if (state.snapshot) {
+    state.events = [];
+    state.snapshot = null;
+  }
   if (state.settingsOpen) renderSettings();
   ensure(true);
 }
@@ -1698,16 +1813,17 @@ function hideMenu() {
 
 function eventMenu(e, ev) {
   e.preventDefault();
+  if (!ev.verifiedAt && !ev.hasJoin) return;
   if (needsPeek()) { const { clientX, clientY } = e; peek(() => eventMenu({ preventDefault() {}, clientX, clientY }, ev)); return; }
   const opener = eventOpener(ev);
   const app = opener === "teams" ? "Teams" : OPENER_NAMES.outlook;
   showMenu(e.clientX, e.clientY, [
-    ev.joinUrl && ["Join", canJoin(ev) ? () => join(ev) : null],
-    ev.joinUrl && ["Copy meeting link", canJoin(ev) ? () => {
+    ev.hasJoin && ["Join", canJoin(ev) ? () => join(ev) : null],
+    ev.hasJoin && ["Copy meeting link", canJoin(ev) ? () => {
       if (!canJoin(ev)) { toast("Refresh your calendar successfully before copying this meeting link."); return; }
       send({ type: "copy", text: ev.joinUrl }); toast("Join link copied");
     } : null],
-    opener && [`Open in ${app}`, () => openEvent(ev)],
+    ev.verifiedAt && opener && [`Open in ${app}`, () => openEvent(ev)],
     ev.organizerEmail && !ev.isOrganizer && ["Email organizer", () => send({ type: "mail", to: ev.organizerEmail, subject: ev.subject })],
   ]);
 }
@@ -1922,8 +2038,8 @@ function demoData(start, end) {
       ev(d, [12, 30], [13, 0], "Following up on the roadmap", { organizer: "Sam Rivera", category: "Red", showAs: "Tentative", response: "TentativelyAccepted" }),
       ev(d, [14, 0], [15, 0], "Quarterly planning: customer feedback and roadmap workshop", { organizer: "Jordan Kim", joinUrl: "https://teams.microsoft.com/l/meetup-join/demo3" }),
       ev(d, [16, 0], [16, 45], "1:1", { location: "Microsoft Teams Meeting", organizer: "Taylor Morgan", joinUrl: "https://teams.microsoft.com/l/meetup-join/demo4", category: "Purple", isRecurring: true }),
-      ev(d, [8, 0], [9, 0], "Focus time", { isOrganizer: true, preview: "Microsoft Viva Insights scheduled this event according to your plan and work week settings." }),
-      ev(d, [15, 30], [16, 0], "Take a break", { isOrganizer: true, showAs: "Free", preview: "Microsoft Viva Insights scheduled this event according to your plan and work week settings." }));
+      ev(d, [8, 0], [9, 0], "Focus time", { isOrganizer: true, isInsightsBlock: true, preview: "Microsoft Viva Insights scheduled this event according to your plan and work week settings." }),
+      ev(d, [15, 30], [16, 0], "Take a break", { isOrganizer: true, isInsightsBlock: true, showAs: "Free", preview: "Microsoft Viva Insights scheduled this event according to your plan and work week settings." }));
   }
   events.push({ ...ev(2, [0, 0], [0, 0], "Company holiday", { category: "Orange", showAs: "Free" }), start: at(2, 0, 0), end: at(3, 0, 0), isAllDay: true });
   if (state.extraCalendars.has("demo-personal")) {

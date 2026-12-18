@@ -11,7 +11,12 @@ public sealed record CalendarEvent(
     string Id, string Subject, string Start, string End, bool IsAllDay, bool IsCancelled,
     string ShowAs, string Response, string? Location, string? Organizer, string? OrganizerEmail,
     bool IsOrganizer, bool IsRecurring, string? Category, string? JoinUrl, string? WebLink, string? Preview,
-    string? CalendarId = null, string Sensitivity = "Normal", string? OutlookLink = null);
+    string? CalendarId = null, string Sensitivity = "Normal", string? OutlookLink = null)
+{
+    // Subjects are localized. Match the product name with the same word boundaries as the original JS filter.
+    public bool IsInsightsBlock { get; } = IsOrganizer && JoinUrl == null && Preview is { } text &&
+        Regex.IsMatch(text[..Math.Min(text.Length, 120)], @"\bViva Insights\b", RegexOptions.ECMAScript);
+}
 
 public sealed record CalendarInfo(string Id, string Name, string? Color, string? HexColor, bool IsDefault, string? Owner);
 
@@ -48,10 +53,15 @@ sealed partial class OutlookRestSource(ITokenProvider tokens, HttpClient? client
 
     // The default calendar is always loaded; extra calendars (for example a Gmail calendar shared with or
     // subscribed in this mailbox) are loaded only when selected, and a failing one doesn't hide the rest.
-    public async Task<CalendarData> GetAsync(DateTime start, DateTime end, IReadOnlyCollection<string> extraCalendarIds, CancellationToken ct = default)
+    public Task<CalendarData> GetAsync(DateTime start, DateTime end, IReadOnlyCollection<string> extraCalendarIds, CancellationToken ct = default) =>
+        GetViewAsync(start, end, extraCalendarIds, null, ct);
+
+    internal async Task<CalendarData> GetViewAsync(DateTime start, DateTime end, IReadOnlyCollection<string> extraCalendarIds,
+        Action<IReadOnlyList<CalendarInfo>>? calendarsLoaded, CancellationToken ct = default)
     {
-        var categories = await GetCategoriesAsync(ct);
         var (calendars, calendarsTruncated) = await GetCalendarsAsync(ct);
+        if (!calendarsTruncated) calendarsLoaded?.Invoke(calendars);
+        var categories = await GetCategoriesAsync(ct);
         var range = $"startDateTime={start:yyyy-MM-ddTHH:mm:ss}&endDateTime={end:yyyy-MM-ddTHH:mm:ss}&$top=250&$orderby=Start/DateTime&$select={Select}";
         var (events, eventsTruncated) = await GetEventsAsync($"{tokens.Host}/api/v2.0/me/calendarview?{range}", null, ct);
         var failed = new List<string>();

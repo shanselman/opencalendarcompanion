@@ -7,7 +7,7 @@ const { test } = require("node:test");
 const { createContext, runInContext } = require("node:vm");
 
 const root = join(__dirname, "..", "src", "OpenPeopleCompanion", "wwwroot");
-const source = readFileSync(join(root, "app.js"), "utf8");
+const source = readFileSync(join(root, "..", "..", "Companion.Core", "menu.js"), "utf8") + "\n" + readFileSync(join(root, "app.js"), "utf8");
 const html = readFileSync(join(root, "index.html"), "utf8");
 
 class Element {
@@ -21,6 +21,7 @@ class Element {
     this.classList = { toggle() {} };
   }
   append(...children) { this.children.push(...children); }
+  contains(target) { return target === this || this.children.some(child => child instanceof Element && child.contains(target)); }
   replaceChildren(...children) { this.children = children; }
   set textContent(value) { this.children = [String(value)]; }
   get textContent() { return this.children.map((c) => typeof c === "string" ? c : c.textContent).join(""); }
@@ -39,6 +40,8 @@ class Element {
 function people(storage = new Map(), saveError = null) {
   const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map((m) => [m[1], new Element()]));
   elements.get("menu").hidden = true;
+  elements.get("settings-view").hidden = true;
+  elements.get("person-menu").hidden = true;
   const messages = [], errors = [], documentListeners = {}, windowListeners = {};
   let onMessage;
   const context = createContext({
@@ -46,14 +49,20 @@ function people(storage = new Map(), saveError = null) {
       getElementById: (id) => elements.get(id),
       createElement: (tag) => new Element(tag),
       createElementNS: (_, tag) => new Element(tag),
-      addEventListener: (name, fn) => { documentListeners[name] = fn; },
+      addEventListener: (name, fn) => {
+        const prev = documentListeners[name];
+        documentListeners[name] = e => { prev?.(e); fn(e); };
+      },
     },
     window: {
       chrome: { webview: {
         postMessage: (message) => messages.push(message),
         addEventListener: (_, fn) => { onMessage = fn; },
       } },
-      addEventListener: (name, fn) => { windowListeners[name] = fn; },
+      addEventListener: (name, fn) => {
+        const prev = windowListeners[name];
+        windowListeners[name] = e => { prev?.(e); fn(e); };
+      },
     },
     location: { search: "", href: "https://people.local/" },
     localStorage: {
@@ -78,6 +87,38 @@ function people(storage = new Map(), saveError = null) {
   };
   return { get, messages, errors, storage, keepOpenItem, documentListeners, windowListeners, receive: (data) => onMessage({ data }) };
 }
+
+test("More blocks contact history shortcuts while open", () => {
+  const app = people();
+  app.get("more").click();
+  for (const key of ["ArrowLeft", "ArrowRight"]) {
+    let prevented = false;
+    app.documentListeners.keydown({ key, altKey: true, target: app.get("menu"), preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(app.get("menu").hidden, false);
+  }
+});
+
+test("tray and More open collapsed People settings with host-backed theme and placement", () => {
+  const app = people();
+  app.receive({ type: "settings" });
+  const pane = app.get("settings-view");
+  assert.equal(app.get("people-view").hidden, true);
+  const [, placement, appearance] = pane.children;
+  placement.open = appearance.open = true;
+  app.documentListeners.keydown({ key: "Escape", target: pane, preventDefault() {} });
+  assert.equal(app.get("people-view").hidden, false);
+  app.get("more").click();
+  app.get("menu").children.find(el => el.textContent === "Settings").click();
+  assert.equal(pane.hidden, false);
+  assert.equal(placement.open, false);
+  assert.equal(appearance.open, false);
+  const dark = appearance.children[1].children[0].children.find(el => el.textContent === "Dark");
+  dark.click();
+  assert.deepEqual({ ...app.messages.at(-1) }, { type: "theme", theme: "dark" });
+  app.receive({ type: "theme", theme: "dark" });
+  assert.equal(dark.attributes["aria-pressed"], "true");
+});
 
 test("the menu closes when the title bar is pressed, the window loses focus, or … is clicked again", () => {
   const app = people();

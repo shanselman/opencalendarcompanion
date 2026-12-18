@@ -17,7 +17,16 @@ static class Program
             "https://outlook.office.com/calendar/view/day", Keys.C, Assembly.GetExecutingAssembly(), SeasonalThemes: true) { CanDockTop = true };
         CompanionApp.Run(app, (popup, tokens) =>
         {
-            var source = new OutlookRestSource(tokens, diagnostics: DiagnosticLog.For(app));
+            var log = DiagnosticLog.For(app);
+            var source = new OutlookRestSource(tokens, diagnostics: log);
+            var cache = new CalendarCache(app.DataFolder, log);
+            int? latestView = null, latestSearch = null;
+            popup.AccountChanging = () =>
+            {
+                latestView = latestSearch = null;
+                cache.Clear();
+                popup.Post(new { type = "accountReset" });
+            };
             popup.SettingsRequested = () => popup.Post(new { type = "settings" });
             popup.AppMessage = async (type, m) =>
             {
@@ -25,13 +34,27 @@ static class Program
                 {
                     case "load":
                         var id = m.GetProperty("id").GetInt32();
+                        var purpose = PopupForm.Str(m, "purpose");
+                        if (purpose == "search") latestSearch = id;
+                        else
+                        {
+                            latestView = id;
+                            latestSearch = null;
+                        }
                         try
                         {
                             var extra = m.TryGetProperty("calendars", out var ids) && ids.ValueKind == JsonValueKind.Array
                                 ? ids.EnumerateArray().Where(i => i.ValueKind == JsonValueKind.String).Select(i => i.GetString()!).ToHashSet()
                                 : [];
-                            var data = await source.GetAsync(DateTime.Parse(PopupForm.Str(m, "start")), DateTime.Parse(PopupForm.Str(m, "end")), extra);
+                            var start = DateTime.Parse(PopupForm.Str(m, "start"));
+                            var end = DateTime.Parse(PopupForm.Str(m, "end"));
+                            var data = await source.GetViewAsync(start, end, extra, calendars =>
+                            {
+                                if (purpose == "startup" && latestView == id && cache.Read(calendars, extra) is { } saved)
+                                    popup.Post(new { type = "snapshot", id, saved.Start, saved.End, saved.Events, saved.Categories, saved.SavedAt, calendars });
+                            });
                             popup.Post(new { type = "data", id, data.Events, data.Categories, data.Calendars, data.FailedCalendars, data.IsPartial });
+                            if (latestView == id && purpose is "startup" or "view") cache.Save(start, end, extra, data);
                         }
                         catch (Exception ex)
                         {
@@ -39,7 +62,13 @@ static class Program
                             // PopupForm.ReplyAsync, so this sink has to do the same job: the person gets the
                             // sentence written for them, the full exception goes where a developer looks.
                             Debug.WriteLine(ex);
-                            popup.Post(new { type = "error", id, message = FriendlyError.Message(ex), userFacing = ex is UserFacingException });
+                            var accessDenied = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden };
+                            if (accessDenied && (latestView == id || latestSearch == id))
+                            {
+                                latestView = latestSearch = null;
+                                cache.Clear();
+                            }
+                            popup.Post(new { type = "error", id, message = FriendlyError.Message(ex), userFacing = ex is UserFacingException, accessDenied });
                         }
                         break;
                     case "openEvent": OpenEvent(app, m); break;

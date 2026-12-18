@@ -34,7 +34,7 @@ if (host) {
       onShown();
     } else if (m.type === "keepOpenChanged") {
       setKeepOpen(m.on, false);
-    }
+    } else options.message(m);
   });
 }
 
@@ -73,7 +73,8 @@ function toast(text) {
 }
 
 function showMenu(x, y, items) {
-  const el = $("menu");
+  options.close();
+  const el = $("person-menu");
   el.replaceChildren(...items.filter(Boolean).map((it) => it === "-" ? h("hr") :
     h("button", { role: "menuitem", ...it[2], onclick: () => { hideMenu(); it[1](); } }, it[0])));
   el.hidden = false;
@@ -82,7 +83,7 @@ function showMenu(x, y, items) {
   el.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + "px";
   el.querySelector("button")?.focus();
 }
-function hideMenu() { $("menu").hidden = true; }
+function hideMenu() { $("person-menu").hidden = true; }
 
 function showStatus(text, retry) {
   const el = $("status");
@@ -201,7 +202,7 @@ function onShown() {
   else if (meetingSlot) fillMeetingSlot(meetingSlot);
   state.lastShown = Date.now();
   // Leave focus alone on a contact card so Backspace and Esc still go back.
-  if (!state.stack.length) { $("search").focus(); $("search").select(); }
+  if ($("settings-view").hidden && !state.stack.length) { $("search").focus(); $("search").select(); }
 }
 
 // ---------- current meeting (top of the Top tab) ----------
@@ -515,6 +516,7 @@ function setKeepOpen(on, notifyHost = true) {
   try { localStorage.setItem("keepOpen", String(on)); }
   catch (err) { console.error(err); toast("Couldn't save Keep open setting."); }
   if (notifyHost) send({ type: "keepOpen", on });
+  options.sync();
 }
 
 // ---------- wiring ----------
@@ -532,20 +534,17 @@ for (const b of $("tabs").children) b.onclick = () => {
   render();
 };
 
-$("more").onclick = (e) => {
-  if (!$("menu").hidden) { hideMenu(); return; }
-  const r = e.currentTarget.getBoundingClientRect();
-  showMenu(r.right - 220, r.bottom + 4, [
-    ["Refresh", refresh],
-    ["Open Outlook People", () => send({ type: "open", url: "https://outlook.office.com/people/" })],
-    "-",
-    ["Keep open", () => setKeepOpen(!state.keepOpen), { role: "menuitemcheckbox", "aria-checked": String(state.keepOpen) }],
-    host && ["System tray and app options…", () => send({ type: "appOptions" })],
-    "-",
-    ["Check for updates…", () => send({ type: "checkUpdates" })],
-    ["About Open People Companion", () => send({ type: "open", url: "https://github.com/shanselman/opencalendarcompanion" })],
-  ]);
-};
+const options = companionMenu({
+  trigger: $("more"), content: [$("people-view")], dismissOverlays: hideMenu,
+  keepOpen: () => state.keepOpen, toggleKeepOpen: () => setKeepOpen(!state.keepOpen),
+  actions: [
+    ["refresh", h("button", { onclick: () => { options.close(); refresh(); } }, "Refresh")],
+    ["open", h("button", { disabled: !host, onclick: () => {
+      options.close();
+      send({ type: "open", url: "https://outlook.office.com/people/" });
+    } }, "Open Outlook People")],
+  ],
+});
 
 let searchTimer;
 $("search").addEventListener("input", (e) => {
@@ -560,20 +559,38 @@ $("search").addEventListener("input", (e) => {
 });
 
 // mousedown, not click: dragging the header starts a native move that swallows the click.
-document.addEventListener("mousedown", (e) => { if (!$("menu").contains(e.target) && !e.target.closest("#more")) hideMenu(); }, true);
+document.addEventListener("mousedown", (e) => { if (!$("person-menu").contains(e.target)) hideMenu(); }, true);
 window.addEventListener("blur", hideMenu);
 document.addEventListener("contextmenu", (e) => { if (!e.defaultPrevented && e.target.tagName !== "INPUT") e.preventDefault(); });
 document.addEventListener("keydown", (e) => {
+  if (!$("menu").hidden && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    e.preventDefault();
+    return;
+  }
+  if (options.handleKey(e)) return;
   const inInput = e.target.tagName === "INPUT";
+  if ((e.ctrlKey && e.key.toLowerCase() === "f") || (!inInput && e.key === "/")) {
+    e.preventDefault();
+    options.close();
+    if (!$("settings-view").hidden) options.showSettings(false);
+    $("search").focus();
+    return;
+  }
+  if (!$("settings-view").hidden) {
+    if (e.key === "Escape" || e.key === "Backspace" || (e.altKey && e.key === "ArrowLeft")) {
+      e.preventDefault();
+      options.showSettings(false);
+    }
+    return;
+  }
   if (e.altKey && e.key === "ArrowLeft" && state.stack.length) { e.preventDefault(); goBack(); }
   else if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); history.forward(); }
   else if (e.key === "Escape") {
-    if (!$("menu").hidden) hideMenu();
+    if (!$("person-menu").hidden) hideMenu();
     else if (state.stack.length) goBack();
     else if (state.query || (inInput && e.target.value)) { $("search").value = ""; state.query = ""; saveNavigation(true); render(); }
     else send({ type: "hide" });
   } else if (!inInput && e.key === "Backspace" && state.stack.length) goBack();
-  else if ((e.ctrlKey && e.key.toLowerCase() === "f") || (!inInput && e.key === "/")) { e.preventDefault(); $("search").focus(); }
 });
 
 saveNavigation(true);

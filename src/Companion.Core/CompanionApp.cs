@@ -92,16 +92,28 @@ sealed class TrayContext : ApplicationContext
         menu.Opening += (_, _) => settings.Visible = popup?.SettingsRequested != null;
         menu.Items.Add("Sign in...", null, (_, _) => { tokens?.ShowForSignIn(); popup?.RequestRefresh(); });
         menu.Items.Add(startup);
-        menu.Items.Add("Switch account...", null, async (_, _) =>
+        var switchAccount = menu.Items.Add("Switch account...");
+        switchAccount.Click += async (_, _) =>
         {
+            switchAccount.Enabled = false;
             try
             {
+                if (popup != null) popup.RetrySwitchAccount = null;
                 popup?.AccountChanging?.Invoke();
                 if (tokens != null) await tokens.SwitchAccountAsync();
-                popup?.RequestRefresh();
+                popup?.RequestRefresh(accountSwitched: true);
             }
-            catch (Exception ex) { MessageBox.Show(ex.Message, app.Name); }
-        });
+            catch (Exception ex)
+            {
+                if (popup != null)
+                {
+                    popup.RetrySwitchAccount = switchAccount.PerformClick;
+                    popup.Post(new { type = "accountSwitchFailed" });
+                }
+                MessageBox.Show(ex.Message, app.Name);
+            }
+            finally { switchAccount.Enabled = true; }
+        };
         menu.Items.Add("Check for updates...", null, async (_, _) => await Updater.CheckAsync(app, interactive: true));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitThread());

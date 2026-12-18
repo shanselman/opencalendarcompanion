@@ -7,7 +7,7 @@ const { test } = require("node:test");
 const { createContext, runInContext } = require("node:vm");
 
 const root = join(__dirname, "..", "src", "OpenPeopleCompanion", "wwwroot");
-const source = readFileSync(join(root, "app.js"), "utf8");
+const source = readFileSync(join(root, "..", "..", "Companion.Core", "menu.js"), "utf8") + "\n" + readFileSync(join(root, "app.js"), "utf8");
 const html = readFileSync(join(root, "index.html"), "utf8");
 
 class Element {
@@ -35,6 +35,7 @@ class Element {
 
 function people() {
   const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map((m) => [m[1], new Element()]));
+  elements.get("settings-view").hidden = true;
   const messages = [];
   let onMessage;
   const context = createContext({
@@ -90,8 +91,17 @@ function copyButton(element, label) {
 }
 function menu(app, person) {
   app.run("personMenu({ preventDefault() {}, clientX: 20, clientY: 20 }, person)", person);
-  return app.get("menu").children.filter((c) => c.tagName === "BUTTON");
+  return app.get("person-menu").children.filter((c) => c.tagName === "BUTTON");
 }
+
+test("keyboard activation of More replaces the contact menu without a mouse press", () => {
+  const app = people();
+  menu(app, { name: "Example", email: "example@example.com" });
+  assert.equal(app.get("person-menu").hidden, false);
+  app.get("more").click();
+  assert.equal(app.get("menu").hidden, false);
+  assert.equal(app.get("person-menu").hidden, true);
+});
 const person = {
   id: "directory-user", name: "Demo Person",
   email: "demo@example.com", upn: "demo.signin@signin.example.com",
@@ -106,7 +116,7 @@ test("right-click copies the username without the domain, and preserves Copy ema
   assert.equal(app.messages.at(-1).type, "copy");
   assert.equal(app.messages.at(-1).text, username);
   assert.equal(app.get("toast").textContent, "Username copied");
-  assert.equal(app.get("menu").hidden, true);
+  assert.equal(app.get("person-menu").hidden, true);
   items.find((c) => c.textContent === "Copy email").click();
   assert.equal(app.messages.at(-1).text, person.email);
   assert.equal(app.get("toast").textContent, "Email copied");
@@ -153,7 +163,7 @@ test("opening a contact adds the username when directory details arrive", async 
   assert.equal(app.messages.at(-1).text, username);
   const rows = descendants(app.get("scroller")).filter((c) => c.className?.split(" ").includes("person"));
   rows.at(-1).listeners.contextmenu({ preventDefault() {}, clientX: 20, clientY: 20 });
-  app.get("menu").children.find((c) => c.textContent === "Copy username").click();
+  app.get("person-menu").children.find((c) => c.textContent === "Copy username").click();
   assert.equal(app.messages.at(-1).text, username);
 });
 

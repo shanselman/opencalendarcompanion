@@ -13,6 +13,7 @@ static class Program
         CompanionApp.Run(app, (popup, tokens) =>
         {
             var source = new PeopleSource(tokens);
+            popup.SettingsRequested = () => popup.Post(new { type = "settings" });
             popup.AppMessage = (type, m) => type switch
             {
                 "search" => popup.ReplyAsync(m, async () => await source.SearchAsync(PopupForm.Str(m, "q"), m.TryGetProperty("size", out var s) ? s.GetInt32() : 25)),

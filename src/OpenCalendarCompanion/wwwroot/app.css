@@ -209,6 +209,14 @@ main { position: relative; flex: 1; min-height: 0; display: flex; flex-direction
 .ag-item .join { position: static; align-self: center; color: var(--text); }
 .ag-item.cancelled .t, .ag-item.declined .t { text-decoration: line-through; }
 .empty { padding: 48px 24px; text-align: center; color: var(--text-2); }
+.calendar-skeleton { padding: 12px 16px; }
+.calendar-skeleton > div { display: flex; gap: 24px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.calendar-skeleton > div::before, .calendar-skeleton > div::after {
+  content: ""; background: var(--line); width: 52px; height: 12px; border-radius: 3px;
+}
+.calendar-skeleton > div::after { width: 55%; }
+.calendar-skeleton > div:nth-child(2)::after { width: 38%; }
+.calendar-skeleton > div:last-child::after { width: 46%; }
 
 .up-next, .status {
   position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
@@ -279,7 +287,7 @@ button.clock-face:disabled .clock-meta { opacity: .7; }
 @keyframes clock-flash-now { 50% { opacity: .55; } }
 @media (forced-colors: active) { .clock-face { border-color: CanvasText; } }
 
-.status { z-index: 12; box-shadow: var(--tt-shadow); color: var(--text); }
+.status { z-index: 12; width: max-content; box-shadow: var(--tt-shadow); color: var(--text); }
 .up-next:not([hidden]) + .status { bottom: 60px; }
 .status.is-error {
   border-color: var(--now);

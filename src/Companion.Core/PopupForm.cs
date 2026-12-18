@@ -33,6 +33,7 @@ public sealed partial class PopupForm : Form
     public Func<string, JsonElement, Task>? AppMessage;
     public Action? SettingsRequested;
     public Action? AccountChanging;
+    internal Action? RetrySwitchAccount;
     internal ContextMenuStrip? AppOptions;
 
     public PopupForm(AppInfo app)
@@ -367,7 +368,7 @@ public sealed partial class PopupForm : Form
         lastState = WindowState;
     }
 
-    public void RequestRefresh() => Post(new { type = "refresh" });
+    public void RequestRefresh(bool accountSwitched = false) => Post(new { type = "refresh", accountSwitched });
 
     public void RequestSettings()
     {
@@ -416,6 +417,7 @@ public sealed partial class PopupForm : Form
                 break;
             case "mail": OpenUrl(MailtoUrl(Str(m, "to"), Str(m, "subject"))); break;
             case "hide": HidePopup(); break;
+            case "retrySwitchAccount": RetrySwitchAccount?.Invoke(); break;
             case "appOptions":
                 AppOptions?.Show(this, new Point(ClientSize.Width - LogicalToDeviceUnits(12), LogicalToDeviceUnits(40)),
                     ToolStripDropDownDirection.BelowLeft);

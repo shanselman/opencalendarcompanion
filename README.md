@@ -28,6 +28,8 @@ This project is an homage to that fantastic app: a small, faithful, open-source 
 
 System tray icons are **off by default**. In Calendar, People or Files, choose **...** > **System tray and app options…** > **Show system tray icon**. The change takes effect immediately and is remembered separately for each app. The same menu gives you **Start with Windows**, **Keyboard shortcut...**, sign-in, themes, docking and **Exit** even when the icon is hidden.
 
+In People and Files, use **...** > **Docking** to switch between a floating popup and a left or right sidebar. **...** > **Settings** opens the same controls under **Window & docking**, plus **App & appearance** for Match Windows, Light or Dark. Sections start collapsed. Press **Esc** to go back.
+
 Each app checks GitHub for a new version a few seconds after it starts, and asks before updating. All companion exes ship in the same zip, so updating from any app updates all files in that folder; running companion apps close for the update, then the app that started it reopens. The updater checks that every required executable exists before installing, and installs the update only if its executables are signed by this app's publisher - an unsigned release, or one signed by anyone else, is refused and nothing on your PC is changed. You can also choose **Check for updates...** from the tray menu or the **...** menu. If the apps are installed in a folder they can't write to (for example Program Files on a managed PC), they don't offer updates; update them by replacing the files. When upgrading manually from Calendar v0.1.x, exit the running apps and extract the new ZIP over your existing Calendar folder to keep its pinned shortcut working.
 
 IT admins can turn off update checks by setting the `DisableUpdateCheck` DWORD to `1` under `HKLM\Software\Policies\OpenCompanion`. **Check for updates...** then says updates are managed by the administrator. Only the machine-wide key is read: a switch the signed-in person can write with one `reg.exe` command would pin a PC to an old build, and send whoever hit it to an administrator who had never set anything.
@@ -50,6 +52,7 @@ IT admins can turn off update checks by setting the `DisableUpdateCheck` DWORD t
 - **Join** buttons for Teams, Zoom, Webex, Google Meet, other online-meeting links, and any meeting whose location is a URL.
 - **[Clock and meeting countdown](docs/calendar-clock.png)** is off by default. Turn it on in **...** > **Settings** > **Clock**, where you can also change the timing, appearance and flashing. The countdown starts ten minutes before meetings you accept or organize. When you browse a range that excludes today, Calendar loads today separately for the countdown. Click the countdown to join or open the meeting. Select **×** to turn the clock off.
 - **Freshness before Join.** Calendar refreshes after wake and every five minutes. If today's Day view is already loaded, automatic refreshes fetch just today to update **Up next**. The rest of the week stays visible from cache and refreshes when you browse it. Agenda loads the visible week and all 14 days from the selected date. Join and Copy meeting link stay disabled for unverified events; a failed refresh shows a warning and **Try again**.
+- **On startup**, Day and Agenda show placeholders while Outlook confirms the mailbox. If a saved view covers today and matches your calendars and time zone, it appears with its last update time while fresh events load. Dates outside the saved range are marked as missing, not empty. Saved appointments are read-only until refreshed.
 - **Search** across subject, location, organizer, and body preview.
 - **Hover over an event** to see its full subject, time, location, and organizer.
 - **Private, personal, and confidential events** show a lock icon, and the tooltip names the Outlook sensitivity.
@@ -89,7 +92,7 @@ The org chart comes from Microsoft Graph using an access token obtained through 
 - Filter **Word**, **Excel**, **PowerPoint**, **PDF**, and **Images** in one row. Choose **Other** on that row to add a file extension.
 - Windows supplies the installed file-type icons.
 - **Desktop**, **Web**, and **Copy link** work directly from each result.
-- **Settings** saves the default opening preference. The tray menu also opens Settings and includes **Start with Windows**.
+- **Settings** > **Files & search** saves the default app and search scope. **Account** has **Sign in** and **Switch account**. The tray menu also opens Settings and includes **Start with Windows**.
 - **Reset search** in the title bar clears the term and all filters. Select **Diagnostics** in the footer for search statistics.
 - **Win+Alt+Shift+F** opens the Files app, avoiding the Windows Feedback Hub shortcut.
 
@@ -113,6 +116,8 @@ There's no app registration and no admin consent. It uses the same sign-in you a
 People and Files use the captured Microsoft Graph token for their Graph requests. Each app embeds its own HTML/CSS/JS interface.
 
 The WebView2 profile (cookies, sign-in state) is stored separately in `%LOCALAPPDATA%\OpenCalendarCompanion`, `%LOCALAPPDATA%\OpenPeopleCompanion`, or `%LOCALAPPDATA%\OpenFilesCompanion`. **Sign in...** under **System tray and app options…** brings the sign-in window back. **Switch account** clears the profile and signs in again.
+
+Calendar keeps one snapshot of the last complete view covering today in `%LOCALAPPDATA%\OpenCalendarCompanion\calendar-v1.dat`, encrypted with Windows DPAPI for the current Windows user. It contains subjects, times, categories, calendar IDs and display flags. It omits location, organizer, meeting link and body preview fields. Searches and today-only refreshes don't replace this snapshot. **Switch account** or a denied request for the primary calendar clears it.
 
 ### Caveats
 

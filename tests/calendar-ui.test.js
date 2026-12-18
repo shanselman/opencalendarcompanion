@@ -457,6 +457,8 @@ test("unsupported sign-in guidance is readable without hovering over the status"
 test("startup avoids duplicate loads and later refreshes show verification rather than sign-in status", async () => {
   const app = calendar();
   assert.equal(app.messages.filter((m) => m.type === "load").length, 1);
+  assert.ok(findClass(app.get("scroller"), "calendar-skeleton"));
+  assert.equal(countClass(app.get("status"), "status-spinner"), 1);
 
   // Popup shown during cold start should not fire a duplicate load.
   app.emit({ type: "shown" });
@@ -472,11 +474,198 @@ test("startup avoids duplicate loads and later refreshes show verification rathe
   // An empty calendar still marks initial load complete.
   await app.reply([]);
   assert.equal(status.hidden, true);
+  assert.equal(findClass(app.get("scroller"), "calendar-skeleton"), undefined);
   app.choose("more", "Refresh");
   app.flushTimers(1500);
   assert.equal(status.hidden, false);
   assert.match(status.textContent, /Refreshing calendar; Join is disabled/);
   assert.doesNotMatch(status.textContent, /Signing in/);
+});
+
+function snapshot(request) {
+  return { type: "snapshot", id: request.id, start: request.start, end: request.end, savedAt: new Date(now - 60000).toISOString(),
+    events: [{ ...timed, hasJoin: true }, { ...allDay, isInsightsBlock: true }], categories: {}, calendars: [] };
+}
+
+test("Agenda labels missing dates instead of claiming the rest of the fortnight is empty", async () => {
+  const app = calendar(new Map([["view", "agenda"]]));
+  const request = app.messages.at(-1);
+  app.receive({ ...snapshot(request), end: "2026-12-05T00:00:00", events: [] });
+  assert.doesNotMatch(app.get("scroller").textContent, /Nothing scheduled/);
+  await app.fail("Offline");
+  assert.match(app.get("scroller").textContent, /not saved/i);
+  app.get("status").querySelector("button").click();
+  await app.reply([]);
+  assert.equal(app.get("scroller").textContent, "Nothing scheduled yet");
+});
+
+test("Day distinguishes the first unsaved date from an empty saved date", async () => {
+  const app = calendar();
+  app.receive({ ...snapshot(app.messages.at(-1)), end: "2026-12-05T00:00:00" });
+  app.get("days").children[6].click();
+  assert.ok(findClass(app.get("scroller"), "calendar-skeleton"));
+  await app.fail("Offline");
+  assert.match(app.get("scroller").textContent, /not saved/i);
+  app.get("days").children[5].click();
+  assert.match(app.get("scroller").textContent, /Team meeting/);
+});
+
+test("first real meetings replace an empty evening position unless the user scrolled", async () => {
+  for (const moved of [false, true]) {
+    const app = calendar();
+    app.advance(12 * 3600000);
+    app.receive({ ...snapshot(app.messages.at(-1)), events: [] });
+    const scroller = app.get("scroller");
+    if (moved) scroller.scrollTop = 250;
+    await app.reply([timed]);
+    if (moved) assert.equal(scroller.scrollTop, 250);
+    else assert.ok(scroller.scrollTop <= 9 * 64 && scroller.scrollTop >= 8 * 64);
+  }
+});
+
+test("denied search discards the saved calendar and ignores its late refresh", async () => {
+  const app = calendar();
+  const initial = app.messages.at(-1);
+  app.receive(snapshot(initial));
+  app.search("team");
+  app.receive({ type: "error", id: app.messages.at(-1).id, accessDenied: true, message: "Forbidden" });
+  await Promise.resolve();
+  app.search("");
+  await app.reply([timed], initial);
+  assert.equal(app.read("state.events.length"), 0);
+  assert.equal(app.get("upNext").hidden, true);
+  assert.match(app.get("status").textContent, /Try again/);
+});
+
+test("a failed switch offers a retry without reopening the previous account", async () => {
+  const app = calendar();
+  await app.reply([timed]);
+  app.emit({ type: "accountReset" });
+  app.emit({ type: "accountSwitchFailed" });
+  assert.match(app.get("status").textContent, /Couldn't switch accounts/);
+  assert.equal(countClass(app.get("status"), "status-spinner"), 0);
+  app.get("status").querySelector("button").click();
+  assert.equal(app.messages.at(-1).type, "retrySwitchAccount");
+  app.emit({ type: "accountReset" });
+  app.emit({ type: "refresh" });
+  assert.equal(app.messages.at(-1).type, "retrySwitchAccount");
+  app.emit({ type: "refresh", accountSwitched: true });
+  await app.reply([allDay]);
+  assert.equal(app.get("status").hidden, true);
+  assert.equal(app.get("allDay").textContent, "Holiday");
+});
+
+test("only a complete calendar list removes obsolete selections from future requests", async () => {
+  const app = calendar(new Map([["extraCalendars", '["removed","shared"]']]));
+  const calendars = [{ id: "main", isDefault: true }, { id: "shared" }];
+  for (const response of [{ calendars: [] }, { calendars, isPartial: true }, { calendars, failedCalendars: ["shared"] }, { calendars }]) {
+    const request = app.messages.at(-1);
+    assert.deepEqual([...request.calendars], ["removed", "shared"]);
+    app.receive({ type: "data", id: request.id, events: [], ...response });
+    await Promise.resolve();
+    app.emit({ type: "refresh" });
+  }
+  assert.deepEqual([...app.messages.at(-1).calendars], ["shared"]);
+  assert.deepEqual(JSON.parse(app.storage.get("extraCalendars")), ["shared"]);
+});
+
+for (const view of ["day", "agenda"]) {
+  test(`${view} displays the snapshot without verifying it and preserves scroll through a failed refresh and retry`, async () => {
+    const app = calendar(new Map([["view", view], ["showFocusTime", "false"]]));
+    const request = app.messages.find((m) => m.type === "load");
+    assert.equal(request.purpose, "startup");
+    app.receive(snapshot(request));
+    app.flushTimers(1500);
+    const status = app.get("status"), scroller = app.get("scroller");
+    assert.match(status.textContent, /Refreshing.*Updated/);
+    assert.equal(countClass(status, "status-spinner"), 1);
+    assert.match(scroller.textContent, /Team meeting/);
+    assert.doesNotMatch(scroller.textContent + app.get("allDay").textContent, /Holiday/);
+    assert.equal(app.read("state.verifiedRange"), null);
+    assert.equal(findClass(scroller, "join").attributes.disabled, true);
+    assert.equal(app.get("upNext").disabled, true);
+    app.read("eventMenu({ preventDefault() {}, clientX: 0, clientY: 0 }, state.events[0])");
+    assert.equal(app.menuButtons().find((b) => b.textContent === "Copy meeting link").attributes.disabled, true);
+    scroller.scrollTop = 125;
+    await app.fail("Offline");
+    assert.match(status.textContent, /out of date/);
+    assert.match(scroller.textContent, /Team meeting/);
+    status.querySelector("button").click();
+    assert.match(status.textContent, /Updated/);
+    await app.reply([{ ...timed, subject: "Moved meeting", joinUrl: "https://teams.microsoft.com/l/meetup-join/new" }]);
+    assert.equal(status.hidden, true);
+    assert.doesNotMatch(scroller.textContent, /Team meeting/);
+    assert.match(scroller.textContent, /Moved meeting/);
+    assert.equal(scroller.scrollTop, 125);
+    assert.equal(findClass(scroller, "join").attributes.disabled, undefined);
+  });
+}
+
+test("a calendar access denial removes saved events even after the UI timed out", async () => {
+  for (const timedOut of [false, true]) {
+    const app = calendar();
+    const request = app.messages.at(-1);
+    app.receive(snapshot(request));
+    if (timedOut) {
+      app.flushTimers(60000);
+      await Promise.resolve();
+      assert.match(app.get("scroller").textContent, /Team meeting/);
+    }
+    app.receive({ type: "error", id: request.id, accessDenied: true, message: "Forbidden" });
+    await Promise.resolve();
+    assert.equal(app.read("state.events.length"), 0);
+    assert.equal(app.get("upNext").hidden, true);
+    assert.match(app.get("status").textContent, /Couldn't load your calendar.*Try again/);
+  }
+});
+
+test("switching accounts clears the snapshot and ignores outstanding calendar and search replies", async () => {
+  const app = calendar(new Map([["extraCalendars", '["shared"]']]));
+  const first = app.messages.at(-1);
+  app.receive(snapshot(first));
+  app.search("team");
+  const search = app.messages.at(-1);
+  assert.equal(search.purpose, "search");
+  app.emit({ type: "accountReset" });
+  app.emit({ type: "shown" });
+  assert.equal(app.messages.at(-1), search);
+  assert.equal(app.get("upNext").hidden, true);
+  assert.equal(app.get("allDay").textContent, "");
+  app.emit({ type: "refresh", accountSwitched: true });
+  const next = app.messages.at(-1);
+  assert.deepEqual([...next.calendars], []);
+  app.receive(snapshot(first));
+  await app.reply([timed], first);
+  await app.reply([timed], search);
+  await app.reply([], next);
+  assert.doesNotMatch(app.get("scroller").textContent, /Team meeting/);
+  assert.equal(app.read("state.search"), null);
+  assert.equal(app.read("state.events.length"), 0);
+});
+
+test("a superseded startup snapshot cannot replace the selected week", async () => {
+  const app = calendar();
+  const first = app.messages.at(-1);
+  app.get("nextWeek").click();
+  await app.reply([]);
+  app.receive(snapshot(first));
+  await app.reply([timed], first);
+  assert.equal(app.read("state.events.length"), 0);
+  assert.equal(app.get("status").hidden, true);
+});
+
+test("a superseded search denial cannot clear a newer view", async () => {
+  const app = calendar();
+  await app.reply([timed]);
+  app.search("team");
+  const search = app.messages.at(-1);
+  app.search("");
+  app.emit({ type: "refresh" });
+  await app.reply([allDay]);
+  app.receive({ type: "error", id: search.id, accessDenied: true, message: "Forbidden" });
+  await Promise.resolve();
+  assert.equal(app.get("allDay").textContent, "Holiday");
+  assert.equal(app.get("status").hidden, true);
 });
 
 test("Day loads the visible week on startup and only today on wake, with selected calendars", async () => {
@@ -585,7 +774,7 @@ test("load failure shows an error pill with a Try again button that clears stale
   const beforeRetry = app.messages.length;
   retry.click();
   assert.equal(app.messages.length, beforeRetry + 1);
-  assert.equal(status.hidden, true);
+  assert.equal(status.textContent, "Loading calendar…");
   assert.equal(status.className, "status");
 
   // Reopening after a settled failed load retries once state.loading is cleared.
@@ -593,7 +782,7 @@ test("load failure shows an error pill with a Try again button that clears stale
   const beforeShown = app.messages.length;
   app.emit({ type: "shown" });
   assert.equal(app.messages.length, beforeShown + 1);
-  assert.equal(status.hidden, true);
+  assert.equal(status.textContent, "Loading calendar…");
 
   await app.reply(events);
   assert.equal(status.hidden, true);
@@ -1176,6 +1365,22 @@ function changeInput(input, value) {
 const meeting = (subject, start, end, extra = {}) => ({ ...event(subject, start, end), ...extra });
 const nine = meeting("Design review", "2026-12-04T09:00:00", "2026-12-04T09:30:00", { webLink: "https://outlook.office.com/calendar/item/nine" });
 
+for (const reason of ["account reset", "access denial"]) {
+  test(`${reason} removes the countdown and ignores late meetings`, async () => {
+    const soon = { ...nine, start: "2026-12-04T08:04:00", joinUrl: "https://teams.microsoft.com/l/meetup-join/demo" };
+    const app = await withClock([soon]);
+    const clock = app.get("clock");
+    assert.match(clock.textContent, /Design review/);
+    app.emit({ type: "refresh" });
+    const pending = app.messages.at(-1);
+    if (reason === "account reset") app.emit({ type: "accountReset" });
+    else app.receive({ type: "error", id: pending.id, accessDenied: true, message: "Forbidden" });
+    await app.reply([soon], pending);
+    assert.doesNotMatch(clock.textContent, /Design review/);
+    assert.equal(clock.querySelector("button"), undefined);
+  });
+}
+
 test("editing clock thresholds keeps both stages ordered and their hints current without losing focus", async () => {
   const app = await withClock([], { soonAt: 3, nowAt: 5 });
   assert.equal(app.read("state.clock.nowAt"), 3, "invalid saved thresholds are repaired");
@@ -1323,7 +1528,7 @@ test("only the meetings the clock settings include are counted", async () => {
   const tentative = meeting("Maybe", "2026-12-04T08:05:00", "2026-12-04T08:30:00", { response: "TentativelyAccepted" });
   const mine = meeting("My sync", "2026-12-04T08:05:00", "2026-12-04T08:30:00", { isOrganizer: true, response: "Organizer" });
   const focus = meeting("Focus time", "2026-12-04T08:05:00", "2026-12-04T08:30:00",
-    { isOrganizer: true, preview: "Microsoft Viva Insights scheduled this event according to your plan." });
+    { isOrganizer: true, isInsightsBlock: true });
 
   const byDefault = await withClock([tentative, focus]);
   assert.match(clockText(byDefault), /^0?8:00$/);

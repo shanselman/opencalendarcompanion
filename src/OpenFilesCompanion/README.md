@@ -18,7 +18,7 @@ Choose **...** > **System tray and app options…** for **Settings**, **Start wi
 - Search file names by default through Microsoft Graph `search/query`.
 - Every typed word must match a file-name word. Word prefixes work for partial searches.
 - **Search file contents** reruns the current term across names and indexed contents. It never happens automatically.
-- **Settings > Search by default** saves either **File names only** or **File names and contents**.
+- **Settings > Files & search > Search by default** saves either **File names only** or **File names and contents**.
 - A new search term uses the saved default. Scope changes retain file-type filters and restart pagination.
 - Files you created or edited come first, then files edited by your team and frequent collaborators, then other matches.
 - Result-group filters start with all three groups selected.
@@ -29,7 +29,8 @@ Choose **...** > **System tray and app options…** for **Settings**, **Start wi
 - Filter Word, Excel, PowerPoint, PDF, and images in one row.
 - Choose **Other** on the file type row to add extensions such as `.csv`. Select an added extension to remove it.
 - Windows supplies the installed file-type icons without reading local documents.
-- **Settings** saves whether file names open in the desktop app or web browser.
+- **Settings > Files & search** saves whether file names open in the desktop app or web browser.
+- **Settings > Account** contains **Sign in** and **Switch account**.
 - Each file also has **Desktop**, **Web**, and **Copy link** actions.
 - Web opening adds `web=1` to the canonical URL and removes conflicting download flags.
 - Office desktop opening uses the registered Word, Excel, or PowerPoint protocol.

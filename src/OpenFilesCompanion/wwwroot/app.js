@@ -133,7 +133,7 @@ host?.addEventListener("message", ({ data: m }) => {
     if (!$("search-view").hidden) $("query").focus();
   } else if (m.type === "keepOpenChanged") {
     setKeepOpen(m.on, false);
-  } else if (m.type === "settings") showSettings(true);
+  } else options.message(m);
 });
 function dispatch(action) { state = Model.reduce(state, action); render(); }
 function invalidate() {
@@ -150,7 +150,7 @@ async function search(priority = null) {
   const append = priority !== null;
   if (append && (state.phase === "loading" || state.phase === "loading-more")) return;
   if (!state.query.trim() && !state.extensions.length) return;
-  if (!append) { invalidate(); $("scroller").scrollTop = 0; }
+  if (!append) { invalidate(); options.resetScroll(); }
   const ticket = { generation: state.generation, revision: state.revision, request: ++searchId };
   const query = state.query, extensions = [...state.extensions], mode = state.mode, scope = state.scope;
   const group = append ? state.groups[priority] : null;
@@ -288,26 +288,18 @@ function render() {
     "Ignored replies": String(state.discarded)
   };
   $("stats").replaceChildren(...Object.entries(fields).flatMap(([name, value]) => [element("dt", {}, name), element("dd", {}, value)]));
-  for (const id of ["keep-open", "app-options", "dock-left", "dock-right", "dock-auto", "undock", "sign-in", "switch-account", "check-updates", "hide-window"]) $(id).disabled = !host;
-}
-function showSettings(on) {
-  closeMenu();
-  showDiagnostics(false);
-  $("search-view").hidden = on;
-  $("settings-view").hidden = !on;
-  $("reset-search").hidden = on;
-  $("search-footer").hidden = on;
-  (on ? $("preference") : $("query")).focus();
+  defaultsSummary.textContent = `${state.preference === "web" ? "Web browser" : "Desktop app"} · ${state.defaultScope === "all" ? "File names and contents" : "File names only"}`;
 }
 function showDiagnostics(on) {
   $("search-stats").hidden = !on;
   $("stats-trigger").setAttribute("aria-expanded", String(on));
 }
-function closeMenu() {
-  $("menu").hidden = true;
-  $("menu-toggle").setAttribute("aria-expanded", "false");
+function focusSearch() {
+  options.close();
+  if (!$("settings-view").hidden) options.showSettings(false);
+  $("query").focus();
 }
-function searchAll() { change({ query: "*", scope: state.defaultScope }); search(); showSettings(false); }
+function searchAll() { focusSearch(); change({ query: "*", scope: state.defaultScope }); search(); }
 function loadPreferences() {
   try {
     const value = localStorage.getItem("filesOpenDefault");
@@ -323,8 +315,6 @@ $("scope-toggle").addEventListener("click", () => {
   change({ scope: state.scope === "filename" ? "all" : "filename" }); search();
 });
 $("search-form").addEventListener("submit", e => { e.preventDefault(); search(); });
-$("settings").addEventListener("click", () => showSettings(true));
-$("back").addEventListener("click", () => showSettings(false));
 $("preference").addEventListener("change", e => {
   try {
     localStorage.setItem("filesOpenDefault", e.target.value);
@@ -357,55 +347,55 @@ $("extension-form").addEventListener("submit", e => {
   $("extension").value = ""; change({ extensions: [...new Set([...state.extensions, value])] });
 });
 $("search-all").addEventListener("click", searchAll);
-$("cancel").addEventListener("click", () => { clearTimeout(timer); send({ type: "cancel" }); dispatch({ type: "cancel" }); });
+$("cancel").addEventListener("click", () => { options.close(); clearTimeout(timer); send({ type: "cancel" }); dispatch({ type: "cancel" }); });
 $("reset-search").addEventListener("click", () => {
   clearTimeout(timer);
   send({ type: "reset" });
   dispatch({ type: "reset" });
   showCustomTypes(false);
   $("extension").value = "";
-  $("scroller").scrollTop = 0;
-  showSettings(false);
+  options.resetScroll();
+  focusSearch();
 });
 $("stats-trigger").addEventListener("click", () => showDiagnostics($("search-stats").hidden));
-$("menu-toggle").addEventListener("click", () => {
-  $("menu").hidden = !$("menu").hidden;
-  $("menu-toggle").setAttribute("aria-expanded", String(!$("menu").hidden));
+const defaultsSummary = element("span", { class: "summary-value" });
+const options = companionMenu({
+  trigger: $("menu-toggle"), content: [$("search-view"), $("reset-search"), $("search-footer")],
+  dismissOverlays: () => showDiagnostics(false),
+  keepOpen: () => keepOpen, toggleKeepOpen: () => setKeepOpen(!keepOpen),
+  actions: [["search", $("search-all")], ["close", $("cancel")]],
+  lastAction: $("hide-window"),
+  sections: [
+    ["search", "Files & search", defaultsSummary, $("file-defaults")],
+    ["open", "Account", element("span", { class: "summary-value" }, "Sign in or switch account"), $("account-actions")],
+  ]
 });
-$("menu").addEventListener("click", closeMenu);
+for (const id of ["sign-in", "switch-account", "hide-window"]) $(id).disabled = !host;
 function dismissOutside(e) {
-  if (!$("menu").contains(e.target) && !$("menu-toggle").contains(e.target)) closeMenu();
   if (!$("search-stats").contains(e.target) && !$("stats-trigger").contains(e.target)) showDiagnostics(false);
 }
 document.addEventListener("click", dismissOutside);
 document.addEventListener("focusin", dismissOutside);
 function setKeepOpen(on, notifyHost = true) {
   keepOpen = !!on;
-  $("keep-open").textContent = keepOpen ? "Stop keeping open" : "Keep open";
+  options.sync();
   if (notifyHost) send({ type: "keepOpen", on: keepOpen });
 }
-$("keep-open").addEventListener("click", () => setKeepOpen(!keepOpen));
-$("app-options").addEventListener("click", () => send({ type: "appOptions" }));
-$("dock-left").addEventListener("click", () => send({ type: "dock", side: "left", autoHide: false }));
-$("dock-right").addEventListener("click", () => send({ type: "dock", side: "right", autoHide: false }));
-$("dock-auto").addEventListener("click", () => send({ type: "dock", side: "left", autoHide: true }));
-$("undock").addEventListener("click", () => send({ type: "dock", side: "", autoHide: false }));
-$("check-updates").addEventListener("click", () => send({ type: "checkUpdates" }));
-$("hide-window").addEventListener("click", () => send({ type: "hide" }));
+$("hide-window").addEventListener("click", () => { options.close(); send({ type: "hide" }); });
 for (const [id, type] of [["sign-in", "signIn"], ["switch-account", "switchAccount"]]) $(id).addEventListener("click", async () => {
   try { const reply = await request(type); dispatch({ type: "notice", message: reply.message }); }
   catch (error) { dispatch({ type: "notice", message: error.message }); }
 });
 $("title").addEventListener("pointerdown", () => send({ type: "drag" }));
 document.addEventListener("keydown", e => {
+  if (options.handleKey(e)) return;
   if (e.key === "Escape") {
     if (!$("search-stats").hidden) { showDiagnostics(false); $("stats-trigger").focus(); }
-    else if (!$("menu").hidden) { closeMenu(); $("menu-toggle").focus(); }
-    else if (!$("settings-view").hidden) showSettings(false);
+    else if (!$("settings-view").hidden) options.showSettings(false);
     else if (!$("custom-types").hidden) closeCustomTypes();
     else send({ type: "hide" });
   } else if (e.ctrlKey && e.key.toLowerCase() === "f") {
-    e.preventDefault(); showSettings(false);
+    e.preventDefault(); focusSearch();
   }
 });
 
