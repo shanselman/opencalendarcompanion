@@ -212,7 +212,7 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
         progress?.Invoke(new OrgProgress("person", Person: person));
         async Task<List<Person>> LoadReportsAsync(string id, string stage)
         {
-            var people = Sort(await ListAsync($"users/{id}/directReports?$select={UserFields}&$top=100", ct));
+            var people = Sort(await ListAsync($"users/{id}/directReports?$select={UserFields},accountEnabled&$top=100", ct, excludeDisabled: true));
             progress?.Invoke(new OrgProgress(stage, People: stage == "peers"
                 ? people.Where(p => p.Id != person.Id).ToList() : people));
             return people;
@@ -276,18 +276,24 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
         finally { countGate.Release(); }
     });
 
-    async Task<List<Person>> ListAsync(string path, CancellationToken ct)
+    async Task<List<Person>> ListAsync(string path, CancellationToken ct, bool excludeDisabled = false)
     {
         var list = new List<Person>();
+        var scanned = 0;
         string? url = "https://graph.microsoft.com/v1.0/" + path;
         while (url != null)
         {
             var json = await SendJsonAsync(TokenResource.Graph, HttpMethod.Get, url, null, ct);
             foreach (var u in Arr(Get(json, "value")))
-                if (u != null && (Str(Get(u, "@odata.type")) ?? "#microsoft.graph.user") == "#microsoft.graph.user") list.Add(MapUser(u));
+                if (u != null && (Str(Get(u, "@odata.type")) ?? "#microsoft.graph.user") == "#microsoft.graph.user")
+                {
+                    scanned++;
+                    if (!excludeDisabled || Get(u, "accountEnabled") is not JsonValue enabled ||
+                        !enabled.TryGetValue<bool>(out var value) || value) list.Add(MapUser(u));
+                }
             // Graph's own nextLink is text in a response body: followed blindly it posts this bearer token
             // to whatever absolute URL a response names. See PagedRequests.
-            url = PagedRequests.Next(json, url, list.Count, MaxDirectoryPeople);
+            url = PagedRequests.Next(json, url, scanned, MaxDirectoryPeople);
         }
         return list;
     }
