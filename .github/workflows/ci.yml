@@ -34,14 +34,6 @@ jobs:
         restore-keys: |
           ${{ runner.os }}-nuget-
 
-    - name: Restore
-      run: dotnet restore OpenCalendarCompanion.slnx
-
-    - name: Build
-      run: dotnet build OpenCalendarCompanion.slnx --configuration Release --no-restore
-
-    - name: Test
-      run: dotnet test OpenCalendarCompanion.slnx --configuration Release --no-build
-
-    - name: Test companion UIs
-      run: node --test tests\calendar-focus-filter.test.cjs tests\calendar-tooltip.test.cjs tests\calendar-week-numbers.test.cjs tests\calendar-ui.test.js tests\files-ui.test.js tests\people-keep-open.test.cjs tests\people-ui.test.cjs tests\ui-csp.test.cjs
+    - name: Verify solution and companion UIs
+      shell: pwsh
+      run: .\scripts\verify.ps1

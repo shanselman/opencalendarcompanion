@@ -204,14 +204,7 @@ public sealed partial class PopupForm
         if (m.Msg == 0x0201) { if (CompactTop) return true; resizing = true; Capture = true; return true; }
         if (resizing && m.Msg == 0x0200)
         {
-            var scale = DeviceDpi / 96.0;
-            if (AtTop)
-            {
-                Bounds = new Rectangle(Left, Top, Width, Math.Clamp(Cursor.Position.Y - Top, (int)(120 * scale), (int)(600 * scale)));
-                return false;
-            }
-            var w = Math.Clamp(dock == "left" ? Cursor.Position.X - Left : Right - Cursor.Position.X, (int)(320 * scale), (int)(800 * scale));
-            Bounds = dock == "left" ? new Rectangle(Left, Top, w, Height) : new Rectangle(Right - w, Top, w, Height);
+            Bounds = ResizeDockBounds(dock, Bounds, Cursor.Position, DeviceDpi);
         }
         if (resizing && m.Msg == 0x0202) Capture = false;
         if (resizing && m.Msg == 0x0215)
@@ -223,6 +216,17 @@ public sealed partial class PopupForm
             Reposition();
         }
         return false;
+    }
+
+    internal static Rectangle ResizeDockBounds(string side, Rectangle bounds, Point cursor, int dpi)
+    {
+        var scale = dpi / 96.0;
+        if (side == "top")
+            return bounds with { Height = Math.Clamp(cursor.Y - bounds.Top, (int)(120 * scale), (int)(600 * scale)) };
+
+        var width = Math.Clamp(side == "left" ? cursor.X - bounds.Left : bounds.Right - cursor.X,
+            (int)(320 * scale), (int)(800 * scale));
+        return bounds with { X = side == "left" ? bounds.Left : bounds.Right - width, Width = width };
     }
 
     nint AppBar(int message, nint lParam = 0)

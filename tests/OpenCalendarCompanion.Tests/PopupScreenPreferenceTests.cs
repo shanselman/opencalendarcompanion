@@ -6,6 +6,29 @@ namespace OpenCalendarCompanion.Tests;
 
 public class PopupScreenPreferenceTests
 {
+    [Fact]
+    public void RightDockNeverJumpsInwardDuringRepeatedResizesOnAnOffsetMonitor()
+    {
+        var bounds = new Rectangle(-950, -160, 630, 1400);
+        foreach (var (x, width) in new[] { (-1040, 720), (-1700, 1200), (-400, 480), (-950, 630) })
+        {
+            bounds = PopupForm.ResizeDockBounds("right", bounds, new Point(x, 500), 144);
+
+            Assert.Equal(new Rectangle(-320 - width, -160, width, 1400), bounds);
+        }
+    }
+
+    [Fact]
+    public void LeftAndTopDockResizeOnlyTheInnerEdge()
+    {
+        var left = new Rectangle(1920, 100, 420, 1000);
+        var top = new Rectangle(1920, 100, 1600, 220);
+        var cursor = new Point(2440, 400);
+
+        Assert.Equal(new Rectangle(1920, 100, 520, 1000), PopupForm.ResizeDockBounds("left", left, cursor, 96));
+        Assert.Equal(new Rectangle(1920, 100, 1600, 300), PopupForm.ResizeDockBounds("top", top, cursor, 96));
+    }
+
     [Theory]
     [InlineData(144, 96, 420, 720, 80, 16)]
     [InlineData(96, 144, 630, 1080, 180, 36)]

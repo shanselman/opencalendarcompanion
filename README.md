@@ -174,8 +174,9 @@ dotnet run --project src\OpenPeopleCompanion
 dotnet run --project src\OpenFilesCompanion
 ```
 
-Shared code (tray, taskbar popup, sign-in, updates) lives in `src\Companion.Core`. Run the regression tests with `dotnet test OpenCalendarCompanion.slnx`.
-Run the UI tests with `node --test tests\calendar-tooltip.test.cjs tests\calendar-week-numbers.test.cjs tests\calendar-ui.test.js tests\files-ui.test.js tests\people-keep-open.test.cjs tests\people-ui.test.cjs` using [Node.js 22 or later](https://nodejs.org/). No npm packages are needed; Node.js is only required for these tests, not to build or run the apps.
+Shared code (tray, taskbar popup, sign-in, updates) lives in `src\Companion.Core`. Run `pwsh -File .\scripts\verify.ps1` on Windows for the same Release build, .NET regression tests and companion UI tests as CI. This needs PowerShell 7.4+ and [Node.js 22 or later](https://nodejs.org/). No npm packages are needed; Node.js is only required for the UI tests, not to build or run the apps.
+
+For docking, resizing, hiding and display changes, follow the [desktop verification steps](.github/skills/verify/SKILL.md) in a disposable Windows session with synthetic events. The browser demo alone doesn't exercise Windows placement or Alt+Tab.
 
 The popup opens when the app starts. Pass `--background` to start quietly (that's what **Start with Windows** uses). The tray icon appears only if you enabled it. Use the pinned taskbar button, keyboard shortcut or launch the app again to open the running instance.
 
