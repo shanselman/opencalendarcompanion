@@ -10,7 +10,7 @@ namespace OpenPeopleCompanion;
 
 public sealed record Person(
     string? Id, string Name, string? Email, string? Upn, string? Title, string? Department,
-    string? Office, string? Company, IReadOnlyList<Phone> Phones);
+    string? Office, string? Company, IReadOnlyList<Phone> Phones, bool? AccountEnabled = null);
 
 // Type is "Business" or "Mobile" from Graph, or Outlook's own phone type; null when unknown.
 public sealed record Phone(string Number, string? Type);
@@ -24,7 +24,7 @@ public sealed record OrgProgress(string Stage, Person? Person = null, IReadOnlyL
 // (for top people and search), Microsoft Graph (for the org chart) and Outlook's photo service.
 sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
 {
-    const string UserFields = "id,displayName,mail,userPrincipalName,jobTitle,department,officeLocation,companyName,businessPhones,mobilePhone";
+    const string UserFields = "id,displayName,mail,userPrincipalName,jobTitle,department,officeLocation,companyName,businessPhones,mobilePhone,accountEnabled";
     internal const int InitialManagerLevels = 3;
     internal const int MaxManagerLevels = 15;
     // The directory walk stops here. It used to be a bare `list.Count < 500` in the loop condition, which
@@ -212,7 +212,7 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
         progress?.Invoke(new OrgProgress("person", Person: person));
         async Task<List<Person>> LoadReportsAsync(string id, string stage)
         {
-            var people = Sort(await ListAsync($"users/{id}/directReports?$select={UserFields},accountEnabled&$top=100", ct, excludeDisabled: true));
+            var people = Sort(await ListAsync($"users/{id}/directReports?$select={UserFields}&$top=100", ct, excludeDisabled: true));
             progress?.Invoke(new OrgProgress(stage, People: stage == "peers"
                 ? people.Where(p => p.Id != person.Id).ToList() : people));
             return people;
@@ -226,7 +226,7 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
             var manager = await ManagerAsync(id, ct);
             if (manager?.Id == null || manager.Id == person.Id || chain.Any(m => m.Id == manager.Id)) break;
             chain.Insert(0, manager);
-            progress?.Invoke(new OrgProgress("managers", People: chain.ToList()));
+            progress?.Invoke(new OrgProgress("managers", People: chain.Where(IsNotDisabled).ToList()));
             if (peersTask == null)
             {
                 peersTask = LoadReportsAsync(manager.Id, "peers");
@@ -238,10 +238,11 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
         // Only offer more when the chain really goes higher, not just because it hit the limit.
         var hasMore = chain.Count == maxManagerLevels && maxManagerLevels < MaxManagerLevels &&
             await ManagerAsync(chain[0].Id!, ct) is { Id: not null } top && top.Id != person.Id && chain.All(m => m.Id != top.Id);
-        return new OrgView(person, chain, peers, await reportsTask, hasMore);
+        return new OrgView(person, chain.Where(IsNotDisabled).ToList(), peers, await reportsTask, hasMore);
     }
 
     static List<Person> Sort(IEnumerable<Person> people) => people.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    static bool IsNotDisabled(Person person) => person.AccountEnabled != false;
 
     async Task<Person?> GetUserAsync(string key, CancellationToken ct)
     {
@@ -305,7 +306,8 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
             .OfType<Phone>().DistinctBy(p => p.Number).ToList();
         var email = Str(Get(u, "mail")) ?? Str(Get(u, "userPrincipalName"));
         return new Person(Str(Get(u, "id")), Str(Get(u, "displayName")) ?? email ?? "(Unknown)", email, Str(Get(u, "userPrincipalName")),
-            Str(Get(u, "jobTitle")), Str(Get(u, "department")), Str(Get(u, "officeLocation")), Str(Get(u, "companyName")), phones);
+            Str(Get(u, "jobTitle")), Str(Get(u, "department")), Str(Get(u, "officeLocation")), Str(Get(u, "companyName")), phones,
+            Get(u, "accountEnabled") is JsonValue enabled && enabled.TryGetValue<bool>(out var accountEnabled) ? accountEnabled : null);
     }
 
     // A data: URL for the person's photo, or null when they don't have one.
