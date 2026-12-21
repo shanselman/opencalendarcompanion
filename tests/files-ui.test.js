@@ -375,6 +375,29 @@ test("pagination preserves server order and consumed positions without duplicati
   assert.equal(ui.events.scroll, undefined);
 });
 
+test("newest first merges loaded groups, respects filters and paging, and saves the order", async () => {
+  const ui = app();
+  ui.search("*");
+  const mine = { ...file, priority: 0, key: "mine", name: "Mine", modified: "" };
+  await ui.reply(page([mine, file], 5, true));
+  const names = () => cards(ui).map(card => card.children[0].children[1].children[0].textContent);
+  assert.deepEqual(names(), ["Mine", file.name]);
+  const sort = value => ui.get("sort-order").listeners.change({ target: { value } });
+  sort("newest");
+  assert.deepEqual(names(), [file.name, "Mine"]);
+  assert.equal(app(ui.storage).get("sort-order").value, "newest");
+  groupButtons(ui)[0].click();
+  assert.equal(ui.messages.at(-1).from, 5);
+  assert.equal(ui.messages.at(-1).priority, 2);
+  await ui.reply({ priority: 2, files: [{ ...file, key: "next", name: "Next", modified: "2026-11-20" }], next: 6, more: false });
+  assert.deepEqual(names(), [file.name, "Next", "Mine"]);
+  ui.get("group-filters").children[2].click();
+  assert.deepEqual(names(), ["Mine"]);
+  ui.get("group-filters").children[2].click();
+  sort("grouped");
+  assert.deepEqual(names(), ["Mine", file.name, "Next"]);
+});
+
 test("all group filters start selected and hide only the chosen group", async () => {
   const ui = app();
   ui.search("*");
