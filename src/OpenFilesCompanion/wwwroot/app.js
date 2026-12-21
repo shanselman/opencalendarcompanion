@@ -125,6 +125,8 @@ host?.addEventListener("message", ({ data: m }) => {
     if (!task) return;
     pending.delete(m.id);
     m.type === "data" ? task.resolve(m.data) : task.reject(new Error(m.message));
+  } else if (m.type === "newDownload") {
+    $("download-notice").hidden = false;
   } else if (m.type === "accountReset") {
     clearTimeout(timer);
     dispatch({ type: "reset", message: "Previous account cleared. Complete sign-in, then search again." });
@@ -323,6 +325,7 @@ function loadPreferences() {
     else if (scope !== null) state.notice = "The saved search preference is invalid. Using file names only.";
   } catch (error) { state.notice = `Could not read saved settings: ${error.message}`; }
 }
+$("dismiss-download").addEventListener("click", () => { $("download-notice").hidden = true; });
 $("query").addEventListener("input", e => change({ query: e.target.value, scope: state.defaultScope }));
 $("scope-toggle").addEventListener("click", () => {
   change({ scope: state.scope === "filename" ? "all" : "filename" }); search();

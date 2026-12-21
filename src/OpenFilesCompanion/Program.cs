@@ -13,7 +13,13 @@ static class Program
         CompanionApp.Run(app, (popup, tokens) =>
         {
             var source = new FilesSource(tokens);
-            popup.Disposed += (_, _) => source.Dispose();
+            var demo = Environment.GetCommandLineArgs().Contains("--demo");
+            FileSystemWatcher? downloads = null;
+            popup.Disposed += (_, _) =>
+            {
+                downloads?.Dispose();
+                source.Dispose();
+            };
             popup.SettingsRequested = () => popup.Post(new { type = "settings" });
             popup.AccountChanging = () =>
             {
@@ -28,7 +34,9 @@ static class Program
                 {
                     switch (type)
                     {
-                        case "hello": return new { demo = Environment.GetCommandLineArgs().Contains("--demo") };
+                        case "hello":
+                            if (!demo) downloads ??= Downloads.Watch(popup);
+                            return new { demo };
                         case "search":
                             var extensions = message.GetProperty("extensions").EnumerateArray()
                                 .Select(e => e.GetString() ?? "").ToArray();

@@ -99,6 +99,21 @@ const cards = app => app.get("results").children.filter(c => c.tagName === "ARTI
 const head = app => cards(app)[0].children[0];
 const groupButtons = app => app.get("results").children.filter(c => c.className === "more-btn");
 
+test("download notice survives searches and can be dismissed without clearing other notices", async () => {
+  const ui = app();
+  const notice = ui.get("download-notice");
+  assert.equal(notice.hidden, true);
+  ui.emit({ type: "newDownload" });
+  ui.search("plan");
+  await ui.reply({ ...page(), notice: "Team unavailable" });
+  assert.equal(notice.hidden, false);
+  ui.get("dismiss-download").click();
+  assert.equal(notice.hidden, true);
+  assert.match(ui.get("notice").textContent, /Team unavailable/);
+  ui.emit({ type: "newDownload" });
+  assert.equal(notice.hidden, false);
+});
+
 test("new searches use file names rather than indexed contents by default", () => {
   const ui = app();
   const request = ui.search("change safety");
