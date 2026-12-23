@@ -51,7 +51,26 @@ public class OrgLoadingTests
     }
 
     [Fact]
-    public async Task OrgViewOnlyShowsUsersWhoseAccountsAreEnabled()
+    public async Task OrgExcludesDisabledReportsAndPeersButKeepsUnknownAccountsAcrossPages()
+    {
+        var handler = new DisabledAccountsHandler();
+        using var client = new HttpClient(handler);
+        var updates = new List<OrgProgress>();
+
+        var view = await new PeopleSource(new TokenProvider(), client).OrgAsync("p", progress: updates.Add);
+
+        Assert.Equal(["boss"], view.Managers.Select(p => p.Id));
+        Assert.Equal(["active", "missing", "unknown"], view.Reports.Select(p => p.Id));
+        Assert.Equal(["peer"], view.Peers.Select(p => p.Id));
+        Assert.Equal(["active", "missing", "unknown"], updates.Single(u => u.Stage == "reports").People!.Select(p => p.Id));
+        Assert.Equal(["peer"], updates.Single(u => u.Stage == "peers").People!.Select(p => p.Id));
+        Assert.Equal(3, handler.ReportRequests.Count);
+        Assert.All(handler.ReportRequests.Where(uri => !uri.Query.Contains("page=2")),
+            uri => Assert.Contains("accountEnabled", uri.Query));
+    }
+
+    [Fact]
+    public async Task OrgViewHidesDisabledUsersButKeepsUnknownUsers()
     {
         var handler = new EnabledUsersHandler();
         using var client = new HttpClient(handler);
@@ -59,8 +78,8 @@ public class OrgLoadingTests
         var view = await new PeopleSource(new TokenProvider(), client).OrgAsync("p", progress: updates.Add);
 
         Assert.Equal(["m2"], view.Managers.Select(p => p.Id));
-        Assert.Equal(["active-report"], view.Reports.Select(p => p.Id));
-        Assert.Equal(["active-peer"], view.Peers.Select(p => p.Id));
+        Assert.Equal(["active-report", "unknown-report"], view.Reports.Select(p => p.Id));
+        Assert.Equal(["active-peer", "unknown-peer"], view.Peers.Select(p => p.Id));
         Assert.All(updates.Where(u => u.Stage == "managers"),
             update => Assert.DoesNotContain(update.People ?? [], p => p.Id == "m1"));
         Assert.All(handler.Requests, request => Assert.Contains("accountEnabled", request));
@@ -89,6 +108,33 @@ public class OrgLoadingTests
             return Task.FromResult(request.RequestUri!.AbsolutePath.Contains("/boss/")
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("7") }
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
+    sealed class DisabledAccountsHandler : HttpMessageHandler
+    {
+        public List<Uri> ReportRequests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!;
+            var path = uri.AbsolutePath;
+            string json;
+            if (path.EndsWith("/p/manager"))
+                json = """{"id":"boss","displayName":"Boss"}""";
+            else if (path.EndsWith("/boss/manager"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            else if (path.EndsWith("/directReports"))
+            {
+                ReportRequests.Add(uri);
+                json = path.Contains("/p/")
+                    ? uri.Query.Contains("page=2")
+                        ? """{"value":[{"id":"unknown","displayName":"Unknown","accountEnabled":null},{"id":"missing","displayName":"Missing"}]}"""
+                        : """{"value":[{"id":"active","displayName":"Active","accountEnabled":true},{"id":"disabled","displayName":"Disabled","accountEnabled":false}],"@odata.nextLink":"https://graph.microsoft.com/v1.0/users/p/directReports?page=2"}"""
+                    : """{"value":[{"id":"p","displayName":"Person"},{"id":"peer","displayName":"Peer","accountEnabled":true},{"id":"former","displayName":"Former","accountEnabled":false}]}""";
+            }
+            else json = """{"id":"p","displayName":"Person"}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
         }
     }
 

@@ -212,8 +212,7 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
         progress?.Invoke(new OrgProgress("person", Person: person));
         async Task<List<Person>> LoadReportsAsync(string id, string stage)
         {
-            var people = Sort((await ListAsync($"users/{id}/directReports?$select={UserFields}&$top=100", ct))
-                .Where(IsEnabled));
+            var people = Sort(await ListAsync($"users/{id}/directReports?$select={UserFields}&$top=100", ct, excludeDisabled: true));
             progress?.Invoke(new OrgProgress(stage, People: stage == "peers"
                 ? people.Where(p => p.Id != person.Id).ToList() : people));
             return people;
@@ -227,7 +226,7 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
             var manager = await ManagerAsync(id, ct);
             if (manager?.Id == null || manager.Id == person.Id || chain.Any(m => m.Id == manager.Id)) break;
             chain.Insert(0, manager);
-            progress?.Invoke(new OrgProgress("managers", People: chain.Where(IsEnabled).ToList()));
+            progress?.Invoke(new OrgProgress("managers", People: chain.Where(IsNotDisabled).ToList()));
             if (peersTask == null)
             {
                 peersTask = LoadReportsAsync(manager.Id, "peers");
@@ -239,11 +238,11 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
         // Only offer more when the chain really goes higher, not just because it hit the limit.
         var hasMore = chain.Count == maxManagerLevels && maxManagerLevels < MaxManagerLevels &&
             await ManagerAsync(chain[0].Id!, ct) is { Id: not null } top && top.Id != person.Id && chain.All(m => m.Id != top.Id);
-        return new OrgView(person, chain.Where(IsEnabled).ToList(), peers, await reportsTask, hasMore);
+        return new OrgView(person, chain.Where(IsNotDisabled).ToList(), peers, await reportsTask, hasMore);
     }
 
     static List<Person> Sort(IEnumerable<Person> people) => people.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-    static bool IsEnabled(Person person) => person.AccountEnabled == true;
+    static bool IsNotDisabled(Person person) => person.AccountEnabled != false;
 
     async Task<Person?> GetUserAsync(string key, CancellationToken ct)
     {
@@ -278,18 +277,24 @@ sealed class PeopleSource(ITokenProvider tokens, HttpClient? client = null)
         finally { countGate.Release(); }
     });
 
-    async Task<List<Person>> ListAsync(string path, CancellationToken ct)
+    async Task<List<Person>> ListAsync(string path, CancellationToken ct, bool excludeDisabled = false)
     {
         var list = new List<Person>();
+        var scanned = 0;
         string? url = "https://graph.microsoft.com/v1.0/" + path;
         while (url != null)
         {
             var json = await SendJsonAsync(TokenResource.Graph, HttpMethod.Get, url, null, ct);
             foreach (var u in Arr(Get(json, "value")))
-                if (u != null && (Str(Get(u, "@odata.type")) ?? "#microsoft.graph.user") == "#microsoft.graph.user") list.Add(MapUser(u));
+                if (u != null && (Str(Get(u, "@odata.type")) ?? "#microsoft.graph.user") == "#microsoft.graph.user")
+                {
+                    scanned++;
+                    if (!excludeDisabled || Get(u, "accountEnabled") is not JsonValue enabled ||
+                        !enabled.TryGetValue<bool>(out var value) || value) list.Add(MapUser(u));
+                }
             // Graph's own nextLink is text in a response body: followed blindly it posts this bearer token
             // to whatever absolute URL a response names. See PagedRequests.
-            url = PagedRequests.Next(json, url, list.Count, MaxDirectoryPeople);
+            url = PagedRequests.Next(json, url, scanned, MaxDirectoryPeople);
         }
         return list;
     }

@@ -76,6 +76,7 @@ Read-only by design. Choose **Settings** > **App & appearance** > **Open events 
 - **Recent**: people from your meetings over the last three weeks.
 - **Favorites**: star anyone; favorites are kept on this PC.
 - **My org** and every person's card: who they report to, all the way up, their direct reports, and who they work with. Managers show how many direct reports they have. Click anyone to keep exploring.
+- Org lists hide accounts that Microsoft Graph explicitly reports as disabled. If Graph doesn't provide account status, those people remain visible; manager counts come from Graph and can include disabled accounts. Org results are cached for five minutes; use **...** > **Refresh** to clear the app's caches, although Graph itself may still have stale data.
 - Org charts fill in as they load. Three manager levels load first; **Show full org chain** loads the rest. Back and Alt+Left return to the previous person.
 - **Chat**, **Call**, **Email**, and **Meet** buttons open Teams, your mail app, or Outlook on the web. There's no built-in chat; these are deep links.
 - **Right-click a person** for the same actions, plus Copy email, Copy username, and Add to favorites. The username is the part of the directory sign-in name (user principal name) before the @, which can differ from the email address. The person's contact card also has a Username field with a copy button. If the directory has not supplied a username, the card shows **Not available** and the menu omits Copy username. **Win+Alt+P** opens it from anywhere.
