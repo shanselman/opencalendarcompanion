@@ -99,6 +99,21 @@ const cards = app => app.get("results").children.filter(c => c.tagName === "ARTI
 const head = app => cards(app)[0].children[0];
 const groupButtons = app => app.get("results").children.filter(c => c.className === "more-btn");
 
+test("download notice survives searches and can be dismissed without clearing other notices", async () => {
+  const ui = app();
+  const notice = ui.get("download-notice");
+  assert.equal(notice.hidden, true);
+  ui.emit({ type: "newDownload" });
+  ui.search("plan");
+  await ui.reply({ ...page(), notice: "Team unavailable" });
+  assert.equal(notice.hidden, false);
+  ui.get("dismiss-download").click();
+  assert.equal(notice.hidden, true);
+  assert.match(ui.get("notice").textContent, /Team unavailable/);
+  ui.emit({ type: "newDownload" });
+  assert.equal(notice.hidden, false);
+});
+
 test("new searches use file names rather than indexed contents by default", () => {
   const ui = app();
   const request = ui.search("change safety");
@@ -373,6 +388,29 @@ test("pagination preserves server order and consumed positions without duplicati
   assert.equal(ui.read("state.groups[0].more"), false);
   assert.equal(ui.read("state.groups[1].files.length"), 1);
   assert.equal(ui.events.scroll, undefined);
+});
+
+test("newest first merges loaded groups, respects filters and paging, and saves the order", async () => {
+  const ui = app();
+  ui.search("*");
+  const mine = { ...file, priority: 0, key: "mine", name: "Mine", modified: "" };
+  await ui.reply(page([mine, file], 5, true));
+  const names = () => cards(ui).map(card => card.children[0].children[1].children[0].textContent);
+  assert.deepEqual(names(), ["Mine", file.name]);
+  const sort = value => ui.get("sort-order").listeners.change({ target: { value } });
+  sort("newest");
+  assert.deepEqual(names(), [file.name, "Mine"]);
+  assert.equal(app(ui.storage).get("sort-order").value, "newest");
+  groupButtons(ui)[0].click();
+  assert.equal(ui.messages.at(-1).from, 5);
+  assert.equal(ui.messages.at(-1).priority, 2);
+  await ui.reply({ priority: 2, files: [{ ...file, key: "next", name: "Next", modified: "2026-11-20" }], next: 6, more: false });
+  assert.deepEqual(names(), [file.name, "Next", "Mine"]);
+  ui.get("group-filters").children[2].click();
+  assert.deepEqual(names(), ["Mine"]);
+  ui.get("group-filters").children[2].click();
+  sort("grouped");
+  assert.deepEqual(names(), ["Mine", file.name, "Next"]);
 });
 
 test("all group filters start selected and hide only the chosen group", async () => {

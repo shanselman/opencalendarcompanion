@@ -11,7 +11,7 @@ const Model = (() => {
   const initial = mode => ({
     mode, query: "", extensions: [], files: [], groups: emptyGroups(), selectedGroups: [0, 1, 2], phase: "idle",
     generation: 0, revision: 0, request: 0, elapsedMs: 0, discarded: 0,
-    preference: "desktop", scope: "filename", defaultScope: "filename", notice: "", error: ""
+    preference: "desktop", sort: "grouped", scope: "filename", defaultScope: "filename", notice: "", error: ""
   });
   const current = (s, a) => a.generation === s.generation && a.revision === s.revision && a.request === s.request;
   function reduce(s, a) {
@@ -74,10 +74,11 @@ const Model = (() => {
         return { ...s, phase: "error", error: a.message };
       case "cancel": return { ...s, revision: s.revision + 1, phase: "idle",
         groups: s.groups.map(group => ({ ...group, loading: false })), notice: "Search cancelled." };
-      case "reset": return { ...initial(a.mode ?? s.mode), preference: s.preference,
+      case "reset": return { ...initial(a.mode ?? s.mode), preference: s.preference, sort: s.sort,
         scope: s.defaultScope, defaultScope: s.defaultScope,
         generation: s.generation + 1, revision: s.revision + 1, notice: a.message ?? "" };
       case "preference": return { ...s, preference: a.value };
+      case "sort": return { ...s, sort: a.value };
       case "notice": return { ...s, notice: a.message };
       default: throw new Error("Unknown file view action.");
     }
@@ -124,6 +125,8 @@ host?.addEventListener("message", ({ data: m }) => {
     if (!task) return;
     pending.delete(m.id);
     m.type === "data" ? task.resolve(m.data) : task.reject(new Error(m.message));
+  } else if (m.type === "newDownload") {
+    $("download-notice").hidden = false;
   } else if (m.type === "accountReset") {
     clearTimeout(timer);
     dispatch({ type: "reset", message: "Previous account cleared. Complete sign-in, then search again." });
@@ -192,6 +195,7 @@ async function fileAction(file, action) {
 function render() {
   $("query").value = state.query;
   $("preference").value = state.preference;
+  $("sort-order").value = state.sort;
   $("search-default").value = state.defaultScope;
   $("query").setAttribute("placeholder", state.scope === "filename" ? "Search file names" : "Search file names and contents");
   $("scope-label").textContent = state.scope === "filename" ? "File names only" : "File names and contents";
@@ -230,15 +234,32 @@ function render() {
   $("error").replaceChildren(state.error, button("Try again", () => search()));
   $("error").hidden = !state.error;
   const visibleGroups = state.groups.filter(group => state.selectedGroups.includes(group.priority));
-  const visibleFiles = visibleGroups.flatMap(group => group.files);
+  const newest = state.sort === "newest";
+  const visibleFiles = visibleGroups.flatMap(group => group.files.map(file => ({ file, priority: group.priority })));
   const resultNodes = [];
+  if (newest) {
+    const timestamp = date => Date.parse(date) || 0;
+    const updated = file => timestamp(file.modified) || timestamp(file.created);
+    visibleFiles.sort(({ file: a }, { file: b }) => updated(b) - updated(a) || timestamp(b.created) - timestamp(a.created));
+    for (const { file, priority } of visibleFiles) appendFile(file, priority);
+  }
   for (const group of visibleGroups) {
     if (!group.files.length && state.phase !== "ready" && state.phase !== "loading-more") continue;
+    if (newest && !group.error && !group.more) continue;
     resultNodes.push(element("h2", { class: "result-group" }, priorityLabels[group.priority]));
-    for (const file of group.files) {
+    if (!newest) for (const file of group.files) appendFile(file, group.priority);
+    if (group.error) resultNodes.push(element("div", { class: "group-error", role: "alert" },
+      element("span", {}, group.error),
+      button("Try again", () => search(group.priority), { disabled: state.phase === "loading-more" })));
+    else if (!group.files.length && state.files.length)
+      resultNodes.push(element("p", { class: "group-empty" }, "No matching files in this group."));
+    if (group.more) resultNodes.push(button(group.loading ? "Loading..." : "Show more",
+      () => search(group.priority), { class: "more-btn", disabled: state.phase === "loading-more" }));
+  }
+  function appendFile(file, priority) {
       const date = file.modified || file.created;
       const stamp = date ? new Date(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "Date unavailable";
-      resultNodes.push(element("article", { class: "file", "data-priority": group.priority },
+      resultNodes.push(element("article", { class: "file", "data-priority": priority },
         element("div", { class: "row-head" },
           element("img", { class: "file-icon", src: file.icon || demoIcon(file.extension), alt: "", "aria-hidden": "true" }),
           element("div", { class: "file-info" },
@@ -250,14 +271,6 @@ function render() {
           button("Desktop", () => fileAction(file, "desktop"), { title: "Open in desktop app" }),
           button("Web", () => fileAction(file, "web"), { title: "Open in web browser" }),
           button("Copy link", () => fileAction(file, "copy"), { title: "Copy Microsoft 365 online location" }))));
-    }
-    if (group.error) resultNodes.push(element("div", { class: "group-error", role: "alert" },
-      element("span", {}, group.error),
-      button("Try again", () => search(group.priority), { disabled: state.phase === "loading-more" })));
-    else if (!group.files.length && state.files.length)
-      resultNodes.push(element("p", { class: "group-empty" }, "No matching files in this group."));
-    if (group.more) resultNodes.push(button(group.loading ? "Loading..." : "Show more",
-      () => search(group.priority), { class: "more-btn", disabled: state.phase === "loading-more" }));
   }
   $("results").replaceChildren(...resultNodes);
   if (!state.selectedGroups.length && state.phase !== "error") {
@@ -283,7 +296,8 @@ function render() {
     "Group positions": state.groups.map(group => `${priorityFilters[group.priority]}: ${group.next}`).join("; "),
     "More results": state.groups.filter(group => group.more).map(group => priorityFilters[group.priority]).join(", ") || "No",
     "Service time": `${(state.elapsedMs / 1000).toFixed(2)} seconds`,
-    "Sort order": "Your files, team and collaborator edits, other files. Updated, then created within each group.",
+    "Sort order": newest ? "Newest first across loaded files. Updated, then created."
+      : "Your files, team and collaborator edits, other files. Updated, then created within each group.",
     "Activity": "Indexed creator and editor signals, not a complete activity history.",
     "Ignored replies": String(state.discarded)
   };
@@ -302,6 +316,7 @@ function focusSearch() {
 function searchAll() { focusSearch(); change({ query: "*", scope: state.defaultScope }); search(); }
 function loadPreferences() {
   try {
+    if (localStorage.getItem("filesSortOrder") === "newest") state.sort = "newest";
     const value = localStorage.getItem("filesOpenDefault");
     if (value === "desktop" || value === "web") state.preference = value;
     else if (value !== null) state.notice = "The saved opening preference is invalid. Using desktop app.";
@@ -310,6 +325,7 @@ function loadPreferences() {
     else if (scope !== null) state.notice = "The saved search preference is invalid. Using file names only.";
   } catch (error) { state.notice = `Could not read saved settings: ${error.message}`; }
 }
+$("dismiss-download").addEventListener("click", () => { $("download-notice").hidden = true; });
 $("query").addEventListener("input", e => change({ query: e.target.value, scope: state.defaultScope }));
 $("scope-toggle").addEventListener("click", () => {
   change({ scope: state.scope === "filename" ? "all" : "filename" }); search();
@@ -320,6 +336,13 @@ $("preference").addEventListener("change", e => {
     localStorage.setItem("filesOpenDefault", e.target.value);
     dispatch({ type: "preference", value: e.target.value });
   } catch (error) { dispatch({ type: "notice", message: `Could not save the opening preference: ${error.message}` }); }
+});
+$("sort-order").addEventListener("change", e => {
+  try {
+    localStorage.setItem("filesSortOrder", e.target.value);
+    options.resetScroll();
+    dispatch({ type: "sort", value: e.target.value });
+  } catch (error) { dispatch({ type: "notice", message: `Could not save the sort order: ${error.message}` }); }
 });
 $("search-default").addEventListener("change", e => {
   try {

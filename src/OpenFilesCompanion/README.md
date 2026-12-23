@@ -20,7 +20,8 @@ Choose **...** > **System tray and app options…** for **Settings**, **Start wi
 - **Search file contents** reruns the current term across names and indexed contents. It never happens automatically.
 - **Settings > Files & search > Search by default** saves either **File names only** or **File names and contents**.
 - A new search term uses the saved default. Scope changes retain file-type filters and restart pagination.
-- Files you created or edited come first, then files edited by your team and frequent collaborators, then other matches.
+- By default, files you created or edited come first, then files edited by your team and frequent collaborators, then other matches.
+- Choose **Settings > Files & search > Sort results > Newest first** to combine loaded results from selected groups by last modified date, falling back to creation date. The setting is saved. **Show more** still loads one group at a time.
 - Result-group filters start with all three groups selected.
 - Each group loads five files at a time. Use its own **Show more** button to continue.
 - Scrolling does not load more files automatically.
@@ -38,6 +39,12 @@ Choose **...** > **System tray and app options…** for **Settings**, **Start wi
 - Copy link preserves the canonical online location. It does not create a sharing link or change permissions.
 - Select **Diagnostics** in the footer to see search statistics. Select it again or press Escape to close it.
 - **Reset search** in the title bar clears the term and file types, selects all result groups, and restores your saved search scope.
+
+## Downloads notice
+
+While the Windows app is running, **New file in Downloads** appears when a file arrives in the Windows Downloads folder. Dismiss it with **×**. Common temporary download extensions are ignored. Files copied there can also trigger the notice, and apps writing directly to the final name can trigger it before the transfer finishes.
+
+The notice does not send local file names to the web view or Microsoft 365. Local downloads are not added to search results.
 
 ## Boundaries
 
