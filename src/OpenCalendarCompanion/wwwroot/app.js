@@ -898,7 +898,7 @@ async function renderSearch() {
       const data = await load(addDays(today, -30), addDays(today, 90), "search");
       if (state.search !== search) return;
       search.events = data.events.map((e) => ({ ...parseEvent(e), version }));
-      search.isPartial = data.isPartial;
+      search.isPartial = !!(data.isPartial || data.failedCalendars?.length);
     } catch (err) {
       if (state.search !== search) return;
       search.error = err.userFacing ? err.message : "Couldn't search your calendar.";

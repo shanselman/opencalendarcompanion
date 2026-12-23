@@ -446,6 +446,35 @@ test("partial results remain usable and the warning follows the active calendar 
   assert.equal(status.hidden, true);
 });
 
+test("search warns about failed calendars while preserving matches and clears the warning after recovery", async () => {
+  const app = calendar();
+  await app.reply(events);
+  const reply = async (failedCalendars) => {
+    const id = app.messages.filter((m) => m.type === "load").at(-1).id;
+    app.receive({ type: "data", id, events, isPartial: false, failedCalendars });
+    await Promise.resolve();
+  };
+  app.search("missing");
+  await reply(["Shared calendar"]);
+  assert.equal(app.get("scroller").textContent, 'No events match "missing"');
+  assert.equal(app.get("status").hidden, false);
+  assert.match(app.get("status").textContent, /Some results are missing/);
+  app.search("team");
+  assert.match(app.get("scroller").textContent, /Team meeting/);
+  assert.equal(app.get("status").hidden, false);
+  app.search("");
+  assert.equal(app.get("status").hidden, true);
+  app.search("team");
+  assert.equal(app.get("status").hidden, false);
+  const requestCount = app.messages.length;
+  app.choose("more", "Refresh");
+  for (const request of app.messages.slice(requestCount).filter((m) => m.type === "load")) {
+    await app.reply(events, request);
+  }
+  assert.match(app.get("scroller").textContent, /Team meeting/);
+  assert.equal(app.get("status").hidden, true);
+});
+
 test("unsupported sign-in guidance is readable without hovering over the status", async () => {
   const app = calendar();
   const id = app.messages.find((m) => m.type === "load").id;
