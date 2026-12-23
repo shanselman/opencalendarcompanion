@@ -79,7 +79,7 @@ public class PopupWindowHidingTests
     {
         const int GwlStyle = -16, WsMaximizeBox = 0x00010000;
         var info = new AppInfo("TestCompanion", "Test Companion", "Open test", "https://outlook.office.com/", Keys.C, typeof(PopupForm).Assembly);
-        using var form = new PopupForm(info);
+        using var form = new PopupForm(info, new RegionalSettingsProvider(new FakeRegionalSettingsSource()));
 
         Assert.False(form.MaximizeBox);
         Assert.Equal(0, GetWindowLong(form.Handle, GwlStyle) & WsMaximizeBox);

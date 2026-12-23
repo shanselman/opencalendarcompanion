@@ -26,7 +26,7 @@ static class CalendarDesktop
         Application.EnableVisualStyles();
         var info = new AppInfo($"CalendarTest{Guid.NewGuid():N}", "Calendar (synthetic)", "Open calendar",
             "https://example.invalid/", Keys.C, typeof(CalendarEvent).Assembly) { CanDockTop = true };
-        using var popup = new PopupForm(info) { Opacity = 0 };
+        using var popup = new PopupForm(info, new RegionalSettingsProvider(new Win32RegionalSettingsSource())) { Opacity = 0 };
         popup.AppMessage = (type, message) =>
         {
             if (type == "load")

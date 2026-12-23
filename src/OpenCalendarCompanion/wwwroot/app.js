@@ -83,6 +83,8 @@ if (host) {
       applyDock(m);
     } else if (m.type === "theme") {
       applyTheme(m.theme);
+    } else if (m.type === "regional") {
+      applyRegional(m);
     } else if (m.type === "teamsAvailable" || m.type === "outlookAvailable") {
       state[m.type] = m.available === true;
       if (state.settingsOpen) renderSettings();
@@ -102,7 +104,12 @@ const DAY = 86400000;
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-const weekStart = (d) => addDays(startOfDay(d), -((d.getDay() + (state.weekStartsMonday ? 6 : 0)) % 7));
+// What Windows says about the regional format: locale for Intl, first day of the week (0 = Sunday) and
+// the hour cycle. Replaced when the host sends "regional"; until then the page behaves as it always did.
+let regional = { locale: undefined, firstDay: 0, hourCycle: undefined };
+// True from startup until the host first answers: the week to load isn't known before then.
+let awaitingRegional = false;
+const weekStart = (d) => addDays(startOfDay(d), -((d.getDay() - state.weekFirstDay + 7) % 7));
 // UTC arithmetic avoids daylight-saving shifts when calculating ISO weeks.
 function isoWeek(d) {
   const thursday = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -113,14 +120,27 @@ function isoWeek(d) {
 }
 const pad = (n) => String(n).padStart(2, "0");
 const localIso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
-const fmt = (opts) => new Intl.DateTimeFormat(undefined, opts);
-const fmtHeading = fmt({ weekday: "long", month: "short", day: "numeric" });
-const fmtTime = fmt({ hour: "numeric", minute: "2-digit" });
-const fmtHour = fmt({ hour: "numeric" });
-const fmtDow = fmt({ weekday: "narrow" });
-const fmtMonthShort = fmt({ month: "short" });
-const fmtMonthYear = fmt({ month: "long", year: "numeric" });
-const fmtAgendaDay = fmt({ weekday: "long", month: "long", day: "numeric" });
+// An explicit hour12 (the clock's 12h/24h choice) wins over the Windows hour cycle.
+// The grid counts Gregorian months and days, so the names describing it must too: some locales (fa-IR,
+// th-TH) otherwise default to their own calendar.
+function fmt(opts) {
+  const options = { calendar: "gregory", ...opts };
+  if (opts.hour && opts.hour12 === undefined && regional.hourCycle) options.hourCycle = regional.hourCycle;
+  try { return new Intl.DateTimeFormat(regional.locale, options); }
+  catch { return new Intl.DateTimeFormat(undefined, options); } // a locale name Intl doesn't know
+}
+let fmtHeading, fmtTime, fmtHour, fmtDow, fmtMonthShort, fmtMonthYear, fmtAgendaDay, fmtDayMonth;
+function buildFormats() {
+  fmtHeading = fmt({ weekday: "long", month: "short", day: "numeric" });
+  fmtTime = fmt({ hour: "numeric", minute: "2-digit" });
+  fmtHour = fmt({ hour: "numeric" });
+  fmtDow = fmt({ weekday: "narrow" });
+  fmtMonthShort = fmt({ month: "short" });
+  fmtMonthYear = fmt({ month: "long", year: "numeric" });
+  fmtAgendaDay = fmt({ weekday: "long", month: "long", day: "numeric" });
+  fmtDayMonth = fmt({ month: "short", day: "numeric" });
+}
+buildFormats();
 
 // ---------- colors ----------
 const PRESETS = ["#C50F1F", "#A74109", "#FF8C00", "#EAA300", "#13A10E", "#00B7C3", "#73AA24", "#00BCF2", "#7160E8", "#E43BA6",
@@ -257,12 +277,16 @@ function readClock() {
   } catch { return cleanClock(null); }
 }
 
-const weekStartsMonday = localStorage.getItem("weekStartsMonday") === "true";
+// "weekStartsMonday" predates following Windows: true and false are explicit choices, no value follows Windows.
+const savedWeekStart = localStorage.getItem("weekStartsMonday");
+const weekStartPref = savedWeekStart === "true" ? "mon" : savedWeekStart === "false" ? "sun" : "system";
+const weekFirstDay = weekStartPref === "mon" ? 1 : weekStartPref === "sun" ? 0 : regional.firstDay;
 const state = {
   selected: startOfDay(new Date()),
   view: localStorage.getItem("view") === "agenda" ? "agenda" : "day",
-  weekStartsMonday,
-  showWeekNumbers: weekStartsMonday && localStorage.getItem("showWeekNumbers") === "true",
+  weekStartPref,
+  weekFirstDay,
+  showWeekNumbers: weekFirstDay === 1 && localStorage.getItem("showWeekNumbers") === "true",
   opener: ["outlook", "classic", "teams"].includes(localStorage.getItem("appointmentOpener")) ? localStorage.getItem("appointmentOpener") : "web",
   outlookAvailable: false,
   teamsAvailable: false,
@@ -341,7 +365,7 @@ function accessDenied(err) {
 function showLoadingStatus() {
   if (state.snapshot) {
     const saved = state.snapshot.savedAt;
-    const date = sameDay(saved, new Date()) ? "" : `${saved.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, `;
+    const date = sameDay(saved, new Date()) ? "" : `${fmtDayMonth.format(saved)}, `;
     showStatus(`Refreshing · Updated ${date}${fmtTime.format(saved)}`);
   } else {
     showStatus(state.loadedAt ? "Refreshing calendar; Join is disabled until verified." : "Loading calendar…");
@@ -374,7 +398,7 @@ function calendarRange() {
 }
 
 async function ensure(force = false, preferToday = false) {
-  if (state.accountSwitch) return;
+  if (state.accountSwitch || awaitingRegional) return;
   const range = calendarRange();
   const covered = covers(state.range, range);
   const today = startOfDay(new Date());
@@ -494,20 +518,44 @@ function select(day, scroll = true) {
   ensure();
 }
 
-function setWeekStartsMonday(monday) {
-  if (state.weekStartsMonday === monday) return;
-  state.weekStartsMonday = monday;
-  if (!monday) state.showWeekNumbers = false;
-  localStorage.setItem("weekStartsMonday", String(monday));
-  localStorage.setItem("showWeekNumbers", String(state.showWeekNumbers));
+// pref is "system" (follow Windows), "sun" or "mon".
+function applyWeekStart(pref) {
+  const first = pref === "mon" ? 1 : pref === "sun" ? 0 : regional.firstDay;
+  state.weekStartPref = pref;
+  state.weekFirstDay = first;
+  // ISO weeks only make sense Monday-first. The saved choice is kept, so it returns with a Monday-first week.
+  state.showWeekNumbers = first === 1 && localStorage.getItem("showWeekNumbers") === "true";
+}
+
+function setWeekStart(pref) {
+  if (state.weekStartPref === pref) return;
+  applyWeekStart(pref);
+  if (pref === "system") localStorage.removeItem("weekStartsMonday");
+  else localStorage.setItem("weekStartsMonday", String(pref === "mon"));
+  if (state.weekFirstDay !== 1) localStorage.setItem("showWeekNumbers", "false"); // choosing another day turns the numbers off
   render(false);
   if (!$("monthPicker").hidden) renderPicker();
   if (state.settingsOpen) renderSettings();
   ensure();
 }
 
+// The host reports Windows' regional format on request and whenever the person changes it.
+function applyRegional(m) {
+  const hourCycle = m.uses24HourClock === true ? "h23" : m.uses24HourClock === false ? "h12" : undefined;
+  const firstDay = Number.isInteger(m.firstDayOfWeek) && m.firstDayOfWeek >= 0 && m.firstDayOfWeek <= 6 ? m.firstDayOfWeek : 0;
+  regional = { locale: m.localeName || undefined, firstDay, hourCycle };
+  buildFormats();
+  clockFmtKey = ""; // the clock formatter depends on the hour cycle
+  applyWeekStart(state.weekStartPref);
+  awaitingRegional = false;
+  render(false);
+  if (!$("monthPicker").hidden) renderPicker();
+  if (state.settingsOpen) renderSettings();
+  ensure(); // the first load, or the loaded range may no longer cover the week
+}
+
 function toggleWeekNumbers() {
-  if (!state.weekStartsMonday) return;
+  if (state.weekFirstDay !== 1) return;
   state.showWeekNumbers = !state.showWeekNumbers;
   localStorage.setItem("showWeekNumbers", String(state.showWeekNumbers));
   renderWeek();
@@ -569,7 +617,7 @@ function render(scroll) {
   const unsavedDay = state.snapshot && (state.view === "day" || state.mini) && !savedDay();
   if (state.accountSwitch === "failed") {
     $("scroller").replaceChildren();
-  } else if (state.accountSwitch || (!state.query && state.loading && !state.loadedAt && (!state.snapshot || unsavedDay))) {
+  } else if (state.accountSwitch || (!state.query && (state.loading || awaitingRegional) && !state.loadedAt && (!state.snapshot || unsavedDay))) {
     $("allDay").replaceChildren();
     $("scroller").replaceChildren(h("div", { class: "calendar-skeleton", "aria-hidden": "true" },
       h("div"), h("div"), h("div")));
@@ -1399,11 +1447,13 @@ function calendarsSummary() {
     ? `All ${state.calendars.length} calendars selected`
     : `${selected} of ${state.calendars.length} selected`;
 }
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function displaySummary() {
   const parts = [];
   if (state.showAllDay) parts.push("All-day");
   if (state.showFocusTime) parts.push("Focus");
-  parts.push(state.showWeekends ? (state.weekStartsMonday ? "Mon–Sun" : "Sun–Sat") : "Mon–Fri");
+  const first = DAY_NAMES[state.weekFirstDay], last = DAY_NAMES[(state.weekFirstDay + 6) % 7];
+  parts.push(state.showWeekends ? `${first}–${last}` : "Mon–Fri");
   if (state.showWeekNumbers) parts.push("ISO weeks");
   return parts.join(" · ");
 }
@@ -1595,11 +1645,14 @@ function renderSettings(focusKey = null) {
     h("div", { class: "exp-row" },
       h("span", null, "Week starts on"),
       h("div", { class: "seg-bar week-seg", role: "group", "aria-label": "Week starts on" },
-        h("button", { type: "button", "data-setting": "week-sun", "aria-pressed": String(!state.weekStartsMonday),
-          onclick: () => setWeekStartsMonday(false) }, "Sun"),
-        h("button", { type: "button", "data-setting": "week-mon", "aria-pressed": String(state.weekStartsMonday),
-          onclick: () => setWeekStartsMonday(true) }, "Mon"))),
-    state.weekStartsMonday
+        h("button", { type: "button", "data-setting": "week-system", "aria-pressed": String(state.weekStartPref === "system"),
+          title: `Follow Windows (${DAY_NAMES[regional.firstDay]})`,
+          "aria-label": `Follow Windows (${DAY_NAMES[regional.firstDay]})`, onclick: () => setWeekStart("system") }, "Windows"),
+        h("button", { type: "button", "data-setting": "week-sun", "aria-pressed": String(state.weekStartPref === "sun"),
+          onclick: () => setWeekStart("sun") }, "Sun"),
+        h("button", { type: "button", "data-setting": "week-mon", "aria-pressed": String(state.weekStartPref === "mon"),
+          onclick: () => setWeekStart("mon") }, "Mon"))),
+    state.weekFirstDay === 1
       ? switchRow("iso-weeks", "Show ISO week numbers", "Shown on week strip and month picker",
         state.showWeekNumbers, toggleWeekNumbers, "nested") : null,
   ]));
@@ -2012,7 +2065,18 @@ setInterval(() => {
   else render();
 }, 60000);
 
+// The first load waits for Windows' first day of the week, so it doesn't fetch one week and then another.
+// If the host never answers, it goes ahead with the defaults.
+awaitingRegional = !demo;
+if (awaitingRegional) {
+  setTimeout(() => {
+    if (!awaitingRegional) return;
+    awaitingRegional = false;
+    ensure();
+  }, 1000);
+}
 render(true);
+send({ type: "getRegionalSettings" });
 send({ type: "getOutlookAvailable" });
 send({ type: "getTeamsAvailable" });
 if (state.keepOpen) send({ type: "keepOpen", on: true });

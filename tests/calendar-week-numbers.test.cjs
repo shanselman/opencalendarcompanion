@@ -32,6 +32,7 @@ function ui(saved = new Map()) {
   const localStorage = {
     getItem: (key) => saved.has(key) ? saved.get(key) : null,
     setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: (key) => saved.delete(key),
   };
   const context = vm.createContext({
     Date, Intl, document, localStorage, innerWidth: 420, innerHeight: 720,
@@ -51,7 +52,7 @@ function ui(saved = new Map()) {
   context.select = (date) => { run("state").selected = date; };
   run(section("// ---------- dates ----------", "// ---------- colors ----------") +
     section("// ---------- state ----------", "function parseEvent(") +
-    section("function setWeekStartsMonday(", "function eventsOn(") +
+    section("function applyWeekStart(", "function eventsOn(") +
     section("function renderWeek()", "function statusClasses(") +
     section("// ---------- month picker ----------", "// ---------- actions ----------") +
     section("// ---------- settings summaries & in-app Settings view ----------", "function toast(") +
@@ -74,6 +75,7 @@ function ui(saved = new Map()) {
     const trigger = findSetting("exp-display");
     if (trigger.props["aria-expanded"] !== "true") trigger.props.onclick();
     return {
+      system: findSetting("week-system"),
       sun: findSetting("week-sun"),
       mon: findSetting("week-mon"),
       iso: findSetting("iso-weeks"),
@@ -89,7 +91,7 @@ test("ISO weeks handle year boundaries and daylight saving in multiple time zone
     for (const zone of ["UTC", "Europe/Stockholm", "America/New_York"]) {
       process.env.TZ = zone;
       const { run, state } = ui();
-      state.weekStartsMonday = true;
+      state.weekFirstDay = 1;
       for (const [date, year, number, monday] of [
         ["2020-12-31", 2020, 53, "2020-12-28"],
         ["2021-01-01", 2020, 53, "2020-12-28"],
@@ -121,17 +123,18 @@ test("ISO weeks handle year boundaries and daylight saving in multiple time zone
 test("Display & week settings persist and ISO numbers appear only under Monday", () => {
   const app = ui();
   app.run("renderWeek()");
-  assert.equal(app.state.weekStartsMonday, false);
+  assert.equal(app.state.weekFirstDay, 0);
   assert.equal(app.state.showWeekNumbers, false);
   assert.equal(app.elements.get("weekNumber").hidden, true);
   assert.deepEqual(app.elements.get("days").children.map((day) => day.children[1].children[0]),
     ["29", "30", "1", "2", "3", "4", "5"]);
 
   let controls = app.displaySettings();
-  assert.equal(controls.sun.props["aria-pressed"], "true");
+  assert.equal(controls.system.props["aria-pressed"], "true");
+  assert.equal(controls.sun.props["aria-pressed"], "false");
   assert.equal(controls.iso, undefined);
   controls.mon.props.onclick();
-  assert.equal(app.state.weekStartsMonday, true);
+  assert.equal(app.state.weekFirstDay, 1);
   assert.equal(app.context.ensureCalls, 1);
   assert.equal(app.saved.get("weekStartsMonday"), "true");
 
@@ -144,7 +147,7 @@ test("Display & week settings persist and ISO numbers appear only under Monday",
   assert.equal(app.saved.get("showWeekNumbers"), "true");
 
   const reloaded = ui(app.saved);
-  assert.equal(reloaded.state.weekStartsMonday, true);
+  assert.equal(reloaded.state.weekFirstDay, 1);
   assert.equal(reloaded.state.showWeekNumbers, true);
   const enabled = reloaded.displaySettings().iso;
   assert.equal(enabled.props["aria-checked"], "true");
@@ -160,7 +163,7 @@ test("Display & week settings persist and ISO numbers appear only under Monday",
   assert.equal(reloaded.displaySettings().iso, undefined);
 
   const afterSunday = ui(app.saved);
-  assert.equal(afterSunday.state.weekStartsMonday, false);
+  assert.equal(afterSunday.state.weekFirstDay, 0);
   assert.equal(afterSunday.state.showWeekNumbers, false);
   afterSunday.displaySettings().mon.props.onclick();
   assert.equal(afterSunday.state.showWeekNumbers, false);
@@ -237,4 +240,59 @@ test("hiding weekends shows a five-day strip and arrow keys skip Saturday and Su
   assert.equal(app.run("localIso(stepDay(new Date(2026, 11, 4), 1)).slice(0, 10)"), "2026-12-07");
   assert.equal(app.run("localIso(stepDay(new Date(2026, 11, 7), -1)).slice(0, 10)"), "2026-12-04");
   assert.equal(ui(app.saved).state.showWeekends, false);
+});
+
+test("without a saved choice the week follows Windows, and an explicit choice wins", () => {
+  const app = ui();
+  app.run('applyRegional({ localeName: "en-GB", firstDayOfWeek: 1, uses24HourClock: true })');
+  assert.equal(app.state.weekFirstDay, 1);
+  assert.equal(app.state.weekFirstDay, 1);
+  assert.equal(app.state.weekStartPref, "system");
+  assert.equal(app.saved.has("weekStartsMonday"), false);
+  assert.equal(app.run('localIso(weekStart(new Date("2026-12-18T12:00:00"))).slice(0, 10)'), "2026-12-14");
+
+  app.displaySettings().sun.props.onclick();
+  assert.equal(app.state.weekFirstDay, 0);
+  assert.equal(app.saved.get("weekStartsMonday"), "false");
+  app.run('applyRegional({ localeName: "en-GB", firstDayOfWeek: 6, uses24HourClock: true })');
+  assert.equal(app.state.weekFirstDay, 0, "an explicit Sunday survives a Windows change");
+
+  app.displaySettings().system.props.onclick();
+  assert.equal(app.state.weekFirstDay, 6);
+  assert.equal(app.saved.has("weekStartsMonday"), false);
+  assert.equal(app.run('localIso(weekStart(new Date("2026-12-18T12:00:00"))).slice(0, 10)'), "2026-12-12");
+});
+
+test("an explicit Monday ignores Windows and keeps ISO week numbers", () => {
+  const app = ui(new Map([["weekStartsMonday", "true"], ["showWeekNumbers", "true"]]));
+  app.run('applyRegional({ localeName: "en-US", firstDayOfWeek: 0, uses24HourClock: false })');
+  assert.equal(app.state.weekFirstDay, 1);
+  assert.equal(app.state.showWeekNumbers, true);
+});
+
+test("ISO week numbers saved while following a Monday-first Windows survive the startup order", () => {
+  // The page starts Sunday-first and only learns Windows' first day when the host answers.
+  const app = ui(new Map([["showWeekNumbers", "true"]]));
+  assert.equal(app.state.showWeekNumbers, false);
+  app.run('applyRegional({ localeName: "en-GB", firstDayOfWeek: 1, uses24HourClock: true })');
+  assert.equal(app.state.showWeekNumbers, true);
+  app.run('applyRegional({ localeName: "en-US", firstDayOfWeek: 0, uses24HourClock: false })');
+  assert.equal(app.state.showWeekNumbers, false);
+  assert.equal(app.saved.get("showWeekNumbers"), "true", "hiding them for Windows doesn't forget the choice");
+  app.run('applyRegional({ localeName: "en-GB", firstDayOfWeek: 1, uses24HourClock: true })');
+  assert.equal(app.state.showWeekNumbers, true);
+});
+
+test("Windows hour cycle and locale reach the formatters; bad values are ignored", () => {
+  const app = ui();
+  app.run('applyRegional({ localeName: "en-US", firstDayOfWeek: 0, uses24HourClock: true })');
+  assert.equal(app.run('fmtTime.format(new Date(2026, 11, 18, 15, 5))'), "15:05");
+  app.run('applyRegional({ localeName: "en-US", firstDayOfWeek: 0, uses24HourClock: false })');
+  assert.match(app.run('fmtTime.format(new Date(2026, 11, 18, 15, 5))'), /^3:05\sPM$/);
+  assert.match(app.run('fmtDayMonth.format(new Date(2026, 11, 18))'), /^Dec 18$/);
+  app.run('applyRegional({ localeName: "en-GB", firstDayOfWeek: 0, uses24HourClock: false })');
+  assert.match(app.run('fmtDayMonth.format(new Date(2026, 11, 18))'), /^18 Dec$/);
+  app.run('applyRegional({ localeName: "not a locale!", firstDayOfWeek: 99 })');
+  assert.equal(app.state.weekFirstDay, 0);
+  assert.ok(app.run('fmtTime.format(new Date(2026, 11, 18, 15, 5))'));
 });

@@ -440,7 +440,7 @@ body.settings-open .status {
 .exp-block.compact-bottom { padding-bottom: 4px; }
 .exp-block-label { font-size: 12px; font-weight: 600; color: var(--text-2); }
 .exp-row.after-label { border-top: 0; padding-top: 4px; }
-.week-seg { width: 136px; flex: none; }
+.week-seg { width: 216px; flex: none; }
 .clock-seg { flex: none; }
 /* Top-docked Settings can put two cards side by side, so size each control to its card. */
 .exp-card[data-exp="clock"] { container-type: inline-size; }

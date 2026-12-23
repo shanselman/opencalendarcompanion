@@ -55,7 +55,8 @@ class Element {
   }
 }
 
-function calendar(storage = new Map(), saveError = null) {
+// hostAnswers: the real host replies to getRegionalSettings straight away, and the first load waits for it.
+function calendar(storage = new Map(), saveError = null, { hostAnswers = true } = {}) {
   const doc = {
     activeElement: null,
     getElementById: (id) => elements.get(id),
@@ -68,6 +69,7 @@ function calendar(storage = new Map(), saveError = null) {
   const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map((m) => [m[1], new Element("div", doc)]));
   elements.get("menu").hidden = true;
   elements.get("settingsView").hidden = true;
+  elements.get("monthPicker").hidden = true;
   const messages = [], errors = [], timers = new Map(), documentListeners = {}, windowListeners = {};
   let onMessage, timerId = 0, currentTime = now;
   const intervals = [];
@@ -100,6 +102,7 @@ function calendar(storage = new Map(), saveError = null) {
     innerWidth: 430, innerHeight: 700,
   });
   runInContext(source, context, { filename: "app.js" });
+  if (hostAnswers) onMessage({ data: { type: "regional", firstDayOfWeek: 0 } });
   const get = (id) => elements.get(id);
   const findAttr = (root, attr, value) => {
     if (root.attributes?.[attr] === value) return root;
@@ -1944,4 +1947,57 @@ test("a countdown shows sensitivity and dismisses its tooltip when the meeting s
   app.flushTimers(1005);
   assert.equal(app.get("tooltip").hidden, true);
   assert.equal(face.getAttribute("aria-describedby"), null);
+});
+
+const loads = (app) => app.messages.filter((m) => m.type === "load");
+const windows = (firstDayOfWeek, localeName = "en-US") => ({ type: "regional", localeName, firstDayOfWeek, uses24HourClock: false });
+
+test("startup requests one range, the one that matches Windows' first day of the week", () => {
+  // "now" is Friday 4 December 2026.
+  for (const [firstDay, start] of [[0, "2026-11-29"], [1, "2026-11-30"], [3, "2026-12-02"], [6, "2026-11-28"]]) {
+    for (const view of ["day", "agenda"]) {
+      const app = calendar(new Map([["view", view]]), null, { hostAnswers: false });
+      assert.equal(loads(app).length, 0, "nothing is requested before the week is known");
+      assert.ok(app.messages.some((m) => m.type === "getRegionalSettings"));
+      app.emit(windows(firstDay));
+      app.flushTimers(1000);
+      assert.equal(loads(app).length, 1, `${view}, first day ${firstDay}`);
+      assert.equal(loads(app)[0].start.slice(0, 10), start);
+      assert.equal(loads(app)[0].purpose, "startup");
+    }
+  }
+});
+
+test("startup shows placeholders while it waits for Windows' settings", () => {
+  const app = calendar(new Map(), null, { hostAnswers: false });
+  assert.equal(app.get("scroller").children[0].className, "calendar-skeleton");
+});
+
+test("startup loads with the defaults if the settings never arrive, and catches up if they do", () => {
+  const app = calendar(new Map(), null, { hostAnswers: false });
+  app.flushTimers(1000);
+  assert.equal(loads(app).length, 1);
+  assert.equal(loads(app)[0].start.slice(0, 10), "2026-11-29");
+  app.emit(windows(1));
+  assert.equal(loads(app).length, 2);
+  assert.equal(loads(app)[1].start.slice(0, 10), "2026-11-30");
+});
+
+test("dates are Gregorian in every locale, matching the day numbers on the grid", () => {
+  const selected = new Date(now);
+  for (const locale of ["fa-IR", "th-TH", "ps-AF", "en-US"]) {
+    const app = calendar();
+    app.emit(windows(0, locale));
+    app.get("dateHeading").click();
+    const format = (options) => new Intl.DateTimeFormat(locale, { calendar: "gregory", ...options }).format(selected);
+    const picker = app.get("monthPicker");
+    assert.ok(picker.textContent.includes(format({ month: "long", year: "numeric" })), `${locale} month heading`);
+    const [day] = (function find(node) {
+      if (node.className?.split(" ").includes("sel")) return [node];
+      return (node.children || []).filter((c) => typeof c === "object").flatMap(find);
+    })(picker);
+    assert.equal(day.textContent, "4");
+    assert.equal(day.getAttribute("aria-label"), format({ weekday: "long", month: "long", day: "numeric" }), `${locale} day label`);
+    assert.equal(app.get("dateText").textContent, format({ weekday: "long", month: "short", day: "numeric" }), `${locale} date heading`);
+  }
 });

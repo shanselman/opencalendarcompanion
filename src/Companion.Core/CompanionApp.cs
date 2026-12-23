@@ -31,7 +31,9 @@ public static class CompanionApp
             // Capture after PerMonitorV2 so launchPoint is in physical screen coordinates.
             var launchPoint = Cursor.Position;
             var background = Environment.GetCommandLineArgs().Contains("--background");
-            Application.Run(new TrayContext(app, configure, showSignal, exitSignal, background ? null : launchPoint));
+            // The composition root: the one place that picks the Windows implementation.
+            var regional = new RegionalSettingsProvider(new Win32RegionalSettingsSource());
+            Application.Run(new TrayContext(app, configure, regional, showSignal, exitSignal, background ? null : launchPoint));
         }
         catch (Exception e) when (e is UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
         {
@@ -62,14 +64,16 @@ sealed class TrayContext : ApplicationContext
 
     readonly AppInfo app;
     readonly Action<PopupForm, OwaTokenProvider> configure;
+    readonly IRegionalSettingsProvider regional;
     readonly NotifyIcon tray;
     OwaTokenProvider? tokens;
     PopupForm? popup;
 
-    public TrayContext(AppInfo app, Action<PopupForm, OwaTokenProvider> configure, EventWaitHandle showSignal, EventWaitHandle exitSignal, Point? showAt)
+    public TrayContext(AppInfo app, Action<PopupForm, OwaTokenProvider> configure, IRegionalSettingsProvider regional, EventWaitHandle showSignal, EventWaitHandle exitSignal, Point? showAt)
     {
         this.app = app;
         this.configure = configure;
+        this.regional = regional;
         if (IsStartupEnabled()) SetStartup(true); // keep the Run entry pointing at this exe with --background
         var startup = new ToolStripMenuItem("Start with Windows") { Checked = IsStartupEnabled(), CheckOnClick = true };
         startup.CheckedChanged += (_, _) => SetStartup(startup.Checked);
@@ -137,7 +141,7 @@ sealed class TrayContext : ApplicationContext
                 if (tray.Visible) tray.ShowBalloonTip(10000, app.Name, message, ToolTipIcon.Warning);
             };
             await tokens.InitAsync();
-            popup = new PopupForm(app) { AppOptions = tray.ContextMenuStrip };
+            popup = new PopupForm(app, regional) { AppOptions = tray.ContextMenuStrip };
             configure(popup, tokens);
             popup.FormClosed += (_, _) => ExitThread(); // "Close window" from the taskbar quits the app
             popup.FindTaskbarButton(showAt ?? Cursor.Position);

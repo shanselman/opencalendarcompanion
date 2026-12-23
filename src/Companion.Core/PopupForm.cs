@@ -23,6 +23,7 @@ public sealed partial class PopupForm : Form
     readonly DiagnosticLog log;
     readonly ShortcutRegistration shortcuts;
     readonly PopupScreenPreference screenPreference = new();
+    readonly IRegionalSettingsProvider regional;
     readonly System.Windows.Forms.Timer idleSuspendTimer;
     readonly WebViewSuspension suspension;
     DateTime lastHidden;
@@ -36,9 +37,11 @@ public sealed partial class PopupForm : Form
     internal Action? RetrySwitchAccount;
     internal ContextMenuStrip? AppOptions;
 
-    public PopupForm(AppInfo app)
+    public PopupForm(AppInfo app, IRegionalSettingsProvider regional)
     {
         this.app = app;
+        this.regional = regional;
+        regional.Changed += PostRegionalSettings;
         log = DiagnosticLog.For(app);
         shortcuts = new ShortcutRegistration(
             (id, shortcut) => RegisterHotKey(Handle, id, shortcut.Modifiers | 0x4000, (uint)shortcut.Key),
@@ -368,6 +371,14 @@ public sealed partial class PopupForm : Form
         lastState = WindowState;
     }
 
+    void PostRegionalSettings(RegionalSettings settings) => Post(new
+    {
+        type = "regional",
+        localeName = settings.LocaleName,
+        firstDayOfWeek = (int)settings.FirstDayOfWeek,
+        uses24HourClock = settings.Uses24HourClock,
+    });
+
     public void RequestRefresh(bool accountSwitched = false) => Post(new { type = "refresh", accountSwitched });
 
     public void RequestSettings()
@@ -425,6 +436,7 @@ public sealed partial class PopupForm : Form
             case "dock": SetDock(Str(m, "side"), m.TryGetProperty("autoHide", out var a) && a.GetBoolean()); break;
             case "dockCompact": SetDockCompact(m.TryGetProperty("on", out var c) && c.ValueKind == JsonValueKind.True); break;
             case "peek": PeekDock(m.TryGetProperty("on", out var p) && p.ValueKind == JsonValueKind.True); break;
+            case "getRegionalSettings": PostRegionalSettings(regional.Current); break;
             case "theme": SetTheme(Str(m, "theme")); break;
             case "keepOpen": SetKeepOpen(m.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True); break;
             case "drag": BeginDrag(); break;
@@ -489,6 +501,7 @@ public sealed partial class PopupForm : Form
     protected override void WndProc(ref Message m)
     {
         if (DockWndProc(ref m)) return;
+        if (RegionalSettingsProvider.IsRegionalChange(m.Msg, m.LParam)) regional.Refresh();
         if (m.Msg == WM_MOVING && draggingPopup && MoveAcrossScreens(ref m)) return;
         // Let WinForms and WebView2 scale normally, but keep the bounds chosen for the current grab point.
         if (m.Msg == WM_DPICHANGED && applyingDragBounds is { } dragBounds) WriteRectangle(m.LParam, dragBounds);
@@ -520,6 +533,7 @@ public sealed partial class PopupForm : Form
     {
         if (disposing)
         {
+            regional.Changed -= PostRegionalSettings;
             suspension.Dispose();
             idleSuspendTimer.Dispose();
             hover.Dispose();
