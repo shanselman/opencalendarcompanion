@@ -19,7 +19,7 @@ static class Program
         {
             var log = DiagnosticLog.For(app);
             var source = new OutlookRestSource(tokens, diagnostics: log);
-            var cache = new CalendarCache(app.DataFolder, log);
+            var cache = new CalendarCache(tokens.AccountFolder, log);
             int? latestView = null, latestSearch = null;
             popup.AccountChanging = () =>
             {

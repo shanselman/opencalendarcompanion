@@ -92,7 +92,7 @@ The org chart comes from Microsoft Graph using an access token obtained through 
 - Filter **Word**, **Excel**, **PowerPoint**, **PDF**, and **Images** in one row. Choose **Other** on that row to add a file extension.
 - Windows supplies the installed file-type icons.
 - **Desktop**, **Web**, and **Copy link** work directly from each result.
-- **Settings** > **Files & search** saves the default app and search scope. **Account** has **Sign in** and **Switch account**. The tray menu also opens Settings and includes **Start with Windows**.
+- **Settings** > **Files & search** saves the default app and search scope. **Account** has **Sign in** and **Sign out and use another account**. The tray menu also opens Settings and includes **Start with Windows**.
 - **Reset search** in the title bar clears the term and all filters. Select **Diagnostics** in the footer for search statistics.
 - **Win+Alt+Shift+F** opens the Files app, avoiding the Windows Feedback Hub shortcut.
 
@@ -115,9 +115,17 @@ There's no app registration and no admin consent. It uses the same sign-in you a
 
 People and Files use the captured Microsoft Graph token for their Graph requests. Each app embeds its own HTML/CSS/JS interface.
 
-The WebView2 profile (cookies, sign-in state) is stored separately in `%LOCALAPPDATA%\OpenCalendarCompanion`, `%LOCALAPPDATA%\OpenPeopleCompanion`, or `%LOCALAPPDATA%\OpenFilesCompanion`. **Sign in...** under **System tray and app options…** brings the sign-in window back. **Switch account** clears the profile and signs in again.
+The WebView2 profile (cookies, sign-in state) is stored separately in `%LOCALAPPDATA%\OpenCalendarCompanion`, `%LOCALAPPDATA%\OpenPeopleCompanion`, or `%LOCALAPPDATA%\OpenFilesCompanion`. **Sign in...** under **System tray and app options…** brings the sign-in window back.
 
-Calendar keeps one snapshot of the last complete view covering today in `%LOCALAPPDATA%\OpenCalendarCompanion\calendar-v1.dat`, encrypted with Windows DPAPI for the current Windows user. It contains subjects, times, categories, calendar IDs and display flags. It omits location, organizer, meeting link and body preview fields. Searches and today-only refreshes don't replace this snapshot. **Switch account** or a denied request for the primary calendar clears it.
+**Switch account**, in the same menu, lists the accounts that app remembers. **Add account...** signs in to another one, and choosing an account restarts the app on it without signing in again. Only one account is open at a time, and nothing is combined or searched across accounts:
+
+- Each app keeps its own list. The first account stays in the folder above. Each added account gets its own numbered folder under `accounts`, with its own sign-in, calendar snapshot and settings saved by the page, such as People favorites and selected calendars. Theme, docking and the keyboard shortcut are shared.
+- The menu shows the account name found in the sign-in token, saved encrypted with Windows DPAPI, or **Account 2** if there isn't one.
+- Added accounts don't use Windows single sign-on, because it would sign them in as this PC's work account. An organization that requires a managed device may refuse them.
+- **Remove account** deletes an account's saved data from this PC. Switch to another account first to remove the open one. The optional diagnostic log is shared by all accounts and isn't deleted. **Sign out and use another account...** clears only the open account and signs in again in its place.
+- Opening an event, person or file still uses whichever account your browser or Office app is signed in to.
+
+Calendar keeps one snapshot of the last complete view covering today in `%LOCALAPPDATA%\OpenCalendarCompanion\calendar-v1.dat`, encrypted with Windows DPAPI for the current Windows user. It contains subjects, times, categories, calendar IDs and display flags. It omits location, organizer, meeting link and body preview fields. Searches and today-only refreshes don't replace this snapshot. Each added account has its own snapshot in its own folder. **Sign out and use another account...** or a denied request for the primary calendar clears it.
 
 ### Caveats
 
@@ -142,7 +150,8 @@ your Microsoft 365 tenant. None of this is a secret or a trick; it's the design,
   sign-in. Each can see no more than the signed-in user can in Outlook on the web.
 - **The session lives in its own WebView2 profile** under `%LOCALAPPDATA%`, not in your Edge profile. Nothing
   that watches the browser sees this one: no browser DLP, no extension, and none of the Intune MAM protection
-  that applies to Edge or Outlook. The folder holds your sign-in state until you switch accounts or delete it.
+  that applies to Edge or Outlook. The folder holds the sign-in state of every
+  account you added until you remove or sign out of that account, or delete the folder.
 - **Tokens stay in memory** and the sign-in state stays in that per-user folder. There is no telemetry: the
   app contacts Microsoft for your data, and GitHub once at startup and once when you ask, to check for a new
   release.

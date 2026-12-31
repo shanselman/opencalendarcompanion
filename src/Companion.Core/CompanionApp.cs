@@ -15,6 +15,7 @@ public static class CompanionApp
         // sentence.
         Mutex? mutex = null;
         EventWaitHandle? showSignal = null, exitSignal = null;
+        string? restart = null;
         try
         {
             mutex = LocalSignal.SingleInstanceLock($@"Local\{app.Id}", out var first);
@@ -31,7 +32,9 @@ public static class CompanionApp
             // Capture after PerMonitorV2 so launchPoint is in physical screen coordinates.
             var launchPoint = Cursor.Position;
             var background = Environment.GetCommandLineArgs().Contains("--background");
-            Application.Run(new TrayContext(app, configure, showSignal, exitSignal, background ? null : launchPoint));
+            using var context = new TrayContext(app, configure, showSignal, exitSignal, background ? null : launchPoint);
+            Application.Run(context);
+            restart = context.RestartArguments;
         }
         catch (Exception e) when (e is UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
         {
@@ -46,6 +49,19 @@ public static class CompanionApp
             exitSignal?.Dispose();
             showSignal?.Dispose();
             mutex?.Dispose();
+        }
+        // Only after the single-instance lock is gone, or the new process would hand over to this one.
+        if (restart != null) Restart(app, restart);
+    }
+
+    // Switching accounts starts a new process, so no token, cache, timer or notification from the previous
+    // account can outlive the switch.
+    static void Restart(AppInfo app, string arguments)
+    {
+        try { using var process = System.Diagnostics.Process.Start(Environment.ProcessPath!, arguments); }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            MessageBox.Show($"{app.Name} couldn't restart. Open it again to use the selected account.\n\n{ex.Message}", app.Name);
         }
     }
 
@@ -63,13 +79,20 @@ sealed class TrayContext : ApplicationContext
     readonly AppInfo app;
     readonly Action<PopupForm, OwaTokenProvider> configure;
     readonly NotifyIcon tray;
+    readonly AccountProfiles accounts;
+    readonly int account; // the one account this process ever opens
     OwaTokenProvider? tokens;
     PopupForm? popup;
+
+    internal const string SignInArgument = "--sign-in";
+    internal string? RestartArguments { get; private set; }
 
     public TrayContext(AppInfo app, Action<PopupForm, OwaTokenProvider> configure, EventWaitHandle showSignal, EventWaitHandle exitSignal, Point? showAt)
     {
         this.app = app;
         this.configure = configure;
+        accounts = new AccountProfiles(app.DataFolder);
+        account = accounts.Active;
         if (IsStartupEnabled()) SetStartup(true); // keep the Run entry pointing at this exe with --background
         var startup = new ToolStripMenuItem("Start with Windows") { Checked = IsStartupEnabled(), CheckOnClick = true };
         startup.CheckedChanged += (_, _) => SetStartup(startup.Checked);
@@ -92,28 +115,10 @@ sealed class TrayContext : ApplicationContext
         menu.Opening += (_, _) => settings.Visible = popup?.SettingsRequested != null;
         menu.Items.Add("Sign in...", null, (_, _) => { tokens?.ShowForSignIn(); popup?.RequestRefresh(); });
         menu.Items.Add(startup);
-        var switchAccount = menu.Items.Add("Switch account...");
-        switchAccount.Click += async (_, _) =>
-        {
-            switchAccount.Enabled = false;
-            try
-            {
-                if (popup != null) popup.RetrySwitchAccount = null;
-                popup?.AccountChanging?.Invoke();
-                if (tokens != null) await tokens.SwitchAccountAsync();
-                popup?.RequestRefresh(accountSwitched: true);
-            }
-            catch (Exception ex)
-            {
-                if (popup != null)
-                {
-                    popup.RetrySwitchAccount = switchAccount.PerformClick;
-                    popup.Post(new { type = "accountSwitchFailed" });
-                }
-                MessageBox.Show(ex.Message, app.Name);
-            }
-            finally { switchAccount.Enabled = true; }
-        };
+        var switchAccount = new ToolStripMenuItem("Switch account");
+        menu.Items.Add(switchAccount);
+        FillAccountMenu(switchAccount);
+        menu.Opening += (_, _) => FillAccountMenu(switchAccount);
         menu.Items.Add("Check for updates...", null, async (_, _) => await Updater.CheckAsync(app, interactive: true));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
@@ -125,13 +130,91 @@ sealed class TrayContext : ApplicationContext
         _ = Updater.CheckAsync(app, interactive: false);
     }
 
+    void FillAccountMenu(ToolStripMenuItem menu)
+    {
+        foreach (var old in menu.DropDownItems.Cast<ToolStripItem>().ToArray()) old.Dispose();
+        var remove = new ToolStripMenuItem("Remove account");
+        foreach (var id in accounts.Ids)
+        {
+            var label = accounts.Label(id).Replace("&", "&&");
+            menu.DropDownItems.Add(new ToolStripMenuItem(label, null, (_, _) => SwitchTo(() => id)) { Checked = id == account });
+            if (id != account) remove.DropDownItems.Add(label + "...", null, async (_, _) => await RemoveAccountAsync(menu, id));
+        }
+        remove.Enabled = remove.DropDownItems.Count > 0;
+        menu.DropDownItems.Add(new ToolStripSeparator());
+        menu.DropDownItems.Add("Add account...", null, (_, _) => SwitchTo(accounts.Add, SignInArgument));
+        menu.DropDownItems.Add(remove);
+        menu.DropDownItems.Add("Sign out and use another account...", null, async (_, _) => await ReplaceAccountAsync(menu));
+    }
+
+    void SwitchTo(Func<int> choose, string arguments = "")
+    {
+        try
+        {
+            var id = choose();
+            if (id == account) return;
+            accounts.Activate(id);
+            RestartArguments = arguments;
+            ExitThread();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"Couldn't switch accounts.\n\n{ex.Message}", app.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    async Task RemoveAccountAsync(ToolStripMenuItem menu, int id)
+    {
+        if (MessageBox.Show($"Remove {accounts.Label(id)} from {app.Name}?\n\nThis deletes its saved sign-in, preferences and cached data from this PC.",
+            app.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        menu.Enabled = false;
+        try
+        {
+            // Just after a switch, the previous account's WebView2 processes can still be closing.
+            for (var attempt = 1; ; attempt++)
+            {
+                try { await Task.Run(() => accounts.Remove(id)); return; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 10) { await Task.Delay(500); }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"Couldn't finish removing the account. Try again in a moment.\n\n{ex.Message}", app.Name,
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { menu.Enabled = true; }
+    }
+
+    // Clears the open account's own profile and signs in again in its place. Other accounts are untouched.
+    async Task ReplaceAccountAsync(ToolStripMenuItem menu)
+    {
+        menu.Enabled = false;
+        try
+        {
+            if (popup != null) popup.RetrySwitchAccount = null;
+            popup?.AccountChanging?.Invoke();
+            if (tokens != null) await tokens.SwitchAccountAsync();
+            popup?.RequestRefresh(accountSwitched: true);
+        }
+        catch (Exception ex)
+        {
+            if (popup != null)
+            {
+                popup.RetrySwitchAccount = () => _ = ReplaceAccountAsync(menu);
+                popup.Post(new { type = "accountSwitchFailed" });
+            }
+            MessageBox.Show(ex.Message, app.Name);
+        }
+        finally { menu.Enabled = true; }
+    }
+
     async Task StartAsync(Point? showAt)
     {
         try
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, app.DataFolder,
-                new CoreWebView2EnvironmentOptions { AllowSingleSignOnUsingOSPrimaryAccount = true });
-            tokens = new OwaTokenProvider(env, app);
+            var env = await accounts.OpenAsync(account);
+            tokens = new OwaTokenProvider(env, app, accounts.Folder(account));
+            tokens.AccountNamed += name => accounts.SetName(account, name);
             tokens.SignInBlocked += message =>
             {
                 if (tray.Visible) tray.ShowBalloonTip(10000, app.Name, message, ToolTipIcon.Warning);
@@ -143,6 +226,7 @@ sealed class TrayContext : ApplicationContext
             popup.FindTaskbarButton(showAt ?? Cursor.Position);
             await popup.InitAsync(env);
             if (showAt != null) await popup.ShowInitialPopupAsync(showAt.Value);
+            if (Environment.GetCommandLineArgs().Contains(SignInArgument)) tokens.ShowForSignIn();
         }
         catch (WebView2RuntimeNotFoundException)
         {

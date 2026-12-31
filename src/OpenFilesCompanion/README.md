@@ -30,7 +30,7 @@ Choose **...** > **System tray and app options…** for **Settings**, **Start wi
 - Choose **Other** on the file type row to add extensions such as `.csv`. Select an added extension to remove it.
 - Windows supplies the installed file-type icons without reading local documents.
 - **Settings > Files & search** saves whether file names open in the desktop app or web browser.
-- **Settings > Account** contains **Sign in** and **Switch account**.
+- **Settings > Account** contains **Sign in** and **Sign out and use another account**. To switch between remembered accounts, use **System tray and app options…** > **Switch account**.
 - Each file also has **Desktop**, **Web**, and **Copy link** actions.
 - Web opening adds `web=1` to the canonical URL and removes conflicting download flags.
 - Office desktop opening uses the registered Word, Excel, or PowerPoint protocol.
