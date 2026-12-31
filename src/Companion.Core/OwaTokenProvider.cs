@@ -43,6 +43,8 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
     readonly Dictionary<string, Captured> tokens = [];
     readonly SignInWaits pending = new();
     internal event Action<string>? SignInBlocked;
+    // Who the last token was issued to, or null once that account has been cleared. For the account menu only: never log it.
+    internal event Action<string?>? AccountNamed;
     // The tenant of the first token we read this session. See SameTenant.
     string? pinnedTenant;
     // Counts page loads, so a token can be recognised as belonging to a page that is no longer there.
@@ -58,9 +60,13 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
     internal readonly record struct Captured(string Token, DateTimeOffset Expires, long Epoch, long Seq);
     System.Windows.Forms.Timer? promptTimer, giveUpTimer;
 
-    public OwaTokenProvider(CoreWebView2Environment env, AppInfo app)
+    // Where the open account keeps its own data. Anything derived from its mailbox belongs here, not in AppInfo.DataFolder.
+    public string AccountFolder { get; }
+
+    public OwaTokenProvider(CoreWebView2Environment env, AppInfo app, string accountFolder)
     {
         this.env = env;
+        AccountFolder = accountFolder;
         owaUrl = app.OwaUrl;
         log = DiagnosticLog.For(app);
         form = new HiddenForm
@@ -320,6 +326,7 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
         await view.CoreWebView2.Profile.ClearBrowsingDataAsync();
         tokens.Clear();
         pinnedTenant = null; // whoever signs in next is the tenant for this session
+        AccountNamed?.Invoke(null);
         ShowForSignIn();
     }
 
@@ -377,6 +384,7 @@ public sealed class OwaTokenProvider : ITokenProvider, IDisposable
         log.Line($"Captured #{captured.Seq} a {resource} token from {uri.Authority} while on {page.Authority} (requested by {e.RequestedSourceKind}, load {captured.Epoch}, {verdict}).");
         if (M365Origins.ApiBaseFor(uri, page) is { } api) Host = api;
         capturedSinceNavigate = true;
+        if (claims?.AccountName is { } name) AccountNamed?.Invoke(name);
         if (pending.Take(resource, captured.Seq) is { } waiting)
         {
             if (pending.Count == 0) Unload();

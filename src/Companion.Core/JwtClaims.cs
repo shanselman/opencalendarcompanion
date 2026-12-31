@@ -26,13 +26,17 @@ public readonly struct JwtClaims
 
     public DateTimeOffset? ExpiresUtc { get; }
 
-    JwtClaims(string? audience, IReadOnlyList<string> audiences, string? issuer, string? tenantId, DateTimeOffset? expiresUtc)
+    // Usually an email address. Only for showing the user which account is which; never log it.
+    public string? AccountName { get; }
+
+    JwtClaims(string? audience, IReadOnlyList<string> audiences, string? issuer, string? tenantId, DateTimeOffset? expiresUtc, string? accountName)
     {
         Audience = audience;
         Audiences = audiences;
         Issuer = issuer;
         TenantId = tenantId;
         ExpiresUtc = expiresUtc;
+        AccountName = accountName;
     }
 
     // Accepts the token with or without its "Bearer " prefix, because both reach us: the header value
@@ -54,7 +58,8 @@ public readonly struct JwtClaims
                 Text(root, "iss"),
                 Text(root, "tid"),
                 root.TryGetProperty("exp", out var exp) && exp.ValueKind == JsonValueKind.Number && exp.TryGetInt64(out var seconds)
-                    ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null);
+                    ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null,
+                Text(root, "upn") ?? Text(root, "preferred_username") ?? Text(root, "unique_name"));
         }
         catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or ArgumentException or DecoderFallbackException)
         {

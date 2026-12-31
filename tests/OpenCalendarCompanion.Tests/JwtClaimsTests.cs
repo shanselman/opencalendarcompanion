@@ -44,6 +44,14 @@ public class JwtClaimsTests
         Assert.Equal("tenant-a", JwtClaims.TryRead("Bearer " + jwt)!.Value.TenantId);
     }
 
+    [Fact]
+    public void ReadsWhicheverAccountNameTheTokenCarries()
+    {
+        Assert.Equal("a@example.com", JwtClaims.TryRead(Jwt(new { upn = "a@example.com", unique_name = "other" }))!.Value.AccountName);
+        Assert.Equal("b@example.com", JwtClaims.TryRead(Jwt(new { preferred_username = "b@example.com" }))!.Value.AccountName);
+        Assert.Null(JwtClaims.TryRead(Jwt(new { tid = "tenant-a" }))!.Value.AccountName);
+    }
+
     [Theory]
     [InlineData("not a token at all")]
     [InlineData("")]
